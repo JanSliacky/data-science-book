@@ -2,6 +2,8 @@
 
 I started to create material for Elements of statistical learning couple of years ago. Last straw was the english programme with TUKE. I decided to collect and enhance all the materials I created together with  mathenatical explanations and hints for intuitive understanding. My aim is to explain the concepts of the data science even to layman with no deep knowledge of mathematics. However, some knowledge of math is needed.
 
+The data science book will be a collecive project. The respective lecturers who deliver the Ensemble of statistical learning course will publish their lectures and exercises here. 
+
 This book is not a finished opus but a living organism. We will add, correct, delete and rewrite any part we feel outdated or unclear for the student. You can consider it to be the source of the knowledge neeeded to pass the Elements of statistical learning course at FIIT. 
 
 Enjoy all new knowledge here. Data science is a great area of human knowledge. You will learn it is not just a science. Manytimes it is a pure art.
