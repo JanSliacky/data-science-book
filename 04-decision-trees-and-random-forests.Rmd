@@ -1,7 +1,4 @@
 ---
-title: "Ensemble Learning: Decision Trees and Random Forests"
-author: "Jan Sliacky"
-date: "`r Sys.Date()`"
 output:
   pdf_document:
     toc: yes

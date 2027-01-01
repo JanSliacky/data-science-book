@@ -1,6 +1,4 @@
 ---
-title: "PCA step by step: a complete 5 × 4 example"
-subtitle: "Standardization, covariance, LU factorization, eigenvalues, and principal components"
 output:
   pdf_document:
     toc: no

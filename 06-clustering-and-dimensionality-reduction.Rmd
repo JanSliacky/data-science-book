@@ -1,7 +1,4 @@
 ---
-title: "Unsupervised Learning: Clustering and Dimensionality Reduction"
-author: "Jan Sliacky"
-date: "`r Sys.Date()`"
 output:
   pdf_document:
     toc: yes
