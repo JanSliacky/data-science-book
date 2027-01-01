@@ -12,7 +12,7 @@ output:
     toc_depth: 4
 ---
 
-```{r setup, include=FALSE}
+```{r trees-setup, include=FALSE}
 knitr::opts_chunk$set(
   echo = TRUE,
   message = FALSE,
@@ -28,9 +28,9 @@ set.seed(2026)
 
 Welcome to this lecture and practical session on ensemble learning.
 
-This tutorial introduces decision trees, their role as the building blocks of tree ensembles and then develops the main ideas behind bagging and random forests. The lecture combines theory, worked examples, student tasks, and suggested solutions. The practical work uses the Cleveland heart disease data supplied with the course materials.[^1]
+This tutorial introduces decision trees, their role as the building blocks of tree ensembles and then develops the main ideas behind bagging and random forests. The lecture combines theory, worked examples, student tasks, and suggested solutions. The practical work uses the Cleveland heart disease data supplied with the course materials.[^trees-1]
 
-[^1]: Janosi, A., Steinbrunn, W., Pfisterer, M., and Detrano, R. (1988). *Heart Disease*. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>.
+[^trees-1]: Janosi, A., Steinbrunn, W., Pfisterer, M., and Detrano, R. (1988). *Heart Disease*. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>.
 
 The following changelog records document versions and updates.
 
@@ -44,9 +44,9 @@ A single model can make a confident mistake. Ensemble learning reduces this risk
 
 > A useful ensemble contains models that are individually competent but do not all make the same errors.
 
-Decision trees are especially suitable ensemble members. They can capture nonlinear effects and interactions, require little preprocessing, and are fast to fit. However, a deep tree has high variance: a small change in the training data can produce a very different tree. Bagging and random forests directly address this instability.[^2]
+Decision trees are especially suitable ensemble members. They can capture nonlinear effects and interactions, require little preprocessing, and are fast to fit. However, a deep tree has high variance: a small change in the training data can produce a very different tree. Bagging and random forests directly address this instability.[^trees-2]
 
-[^2]: Breiman, L. (2001). Random Forests. *Machine Learning*, 45, 5-32. <https://doi.org/10.1023/A:1010933404324>.
+[^trees-2]: Breiman, L. (2001). Random Forests. *Machine Learning*, 45, 5-32. <https://doi.org/10.1023/A:1010933404324>.
 
 By the end of the session, you should be able to:
 
@@ -72,7 +72,7 @@ This tutorial uses a deliberately small collection of established R packages.
 
 Install packages once from the R console. Do not place installation commands in a reproducible analysis that is knitted repeatedly.
 
-```{r install-packages, eval=FALSE, results='hide'}
+```{r trees-install-packages, eval=FALSE, results='hide'}
 #install.packages(c(
 #  "tidyverse",
 #  "rpart",
@@ -84,7 +84,7 @@ Install packages once from the R console. Do not place installation commands in 
 
 Load the packages required by this document.
 
-```{r load-packages, results='hide'}
+```{r trees-load-packages, results='hide'}
 library(tidyverse)
 library(rpart)
 library(rpart.plot)
@@ -144,7 +144,7 @@ Assume five independent classifiers each have probability $0.70$ of making a cor
 
 #### Suggested solution
 
-```{r exercise-1-solution}
+```{r trees-exercise-1-solution}
 p_exactly_three <- dbinom(3, size = 5, prob = 0.70)
 p_majority_correct <- 1 - pbinom(2, size = 5, prob = 0.70)
 
@@ -158,9 +158,9 @@ The majority vote is more accurate in this idealized example. Independence matte
 
 ## Decision Trees
 
-A decision tree represents recursive partitioning of the feature space. Starting at the **root node**, the algorithm asks a sequence of binary questions. Each answer follows a **branch** to another **decision node** or to a terminal **leaf**. A classification leaf predicts a class or class probability; a regression leaf usually predicts the mean response among training observations in that leaf.[^3]
+A decision tree represents recursive partitioning of the feature space. Starting at the **root node**, the algorithm asks a sequence of binary questions. Each answer follows a **branch** to another **decision node** or to a terminal **leaf**. A classification leaf predicts a class or class probability; a regression leaf usually predicts the mean response among training observations in that leaf.[^trees-3]
 
-[^3]: James, G., Witten, D., Hastie, T., Tibshirani, R., and Taylor, J. (2023). *An Introduction to Statistical Learning: With Applications in R* (2nd ed.). Springer. <https://www.statlearning.com/>.
+[^trees-3]: James, G., Witten, D., Hastie, T., Tibshirani, R., and Taylor, J. (2023). *An Introduction to Statistical Learning: With Applications in R* (2nd ed.). Springer. <https://www.statlearning.com/>.
 
 Decision tree can handle classification as well as regression.
 
@@ -238,9 +238,9 @@ The notation used to evaluate a candidate split is:
 
 The weights $n_L/n$ and $n_R/n$ are necessary because a large child node should contribute more to the result than a small child node. They sum to one because $n_L+n_R=n$.
 
-Gini and entropy often select similar splits. Gini is the common default in CART[^4] classification trees, while entropy has a direct information-theoretic interpretation.
+Gini and entropy often select similar splits. Gini is the common default in CART[^trees-4] classification trees, while entropy has a direct information-theoretic interpretation.
 
-[^4]: CART = Classification And Regression Trees
+[^trees-4]: CART = Classification And Regression Trees
 
 ### Regression Trees
 
@@ -288,7 +288,7 @@ A parent node contains 10 observations: 6 with disease and 4 without disease. A 
 3.  Calculate the weighted child impurity and the Gini decrease.
 4.  Is the split useful? Explain your answer.
 
-```{r exercise-2-solution, include=TRUE}
+```{r trees-exercise-2-solution, include=TRUE}
 ## Suggested solution
 
 gini <- function(counts) {
@@ -343,9 +343,9 @@ Some tree implementations can route missing observations through surrogate split
 
 ## Case Study: Cleveland Heart Disease
 
-The supplied data contain clinical measurements for 303 patients. The original response `hd` ranges from 0 to 4. We convert `0` to `Healthy` and any positive value to `Disease`, producing a binary classification problem.[^5]
+The supplied data contain clinical measurements for 303 patients. The original response `hd` ranges from 0 to 4. We convert `0` to `Healthy` and any positive value to `Disease`, producing a binary classification problem.[^trees-5]
 
-[^5]: Janosi, A., Steinbrunn, W., Pfisterer, M., and Detrano, R. (1988). *Heart Disease*. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>.
+[^trees-5]: Janosi, A., Steinbrunn, W., Pfisterer, M., and Detrano, R. (1988). *Heart Disease*. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>.
 
 This is an educational dataset. The fitted models are not medical devices and must not be used for clinical decisions.
 
@@ -370,7 +370,7 @@ This is an educational dataset. The fitted models are not medical devices and mu
 
 The file path is relative to this `.Rmd` file, so the analysis does not depend on a lecturer's personal working directory.
 
-```{r load-data}
+```{r trees-load-data}
 heart_raw <- read_csv(
   "data/processed.cleveland.data.csv",
   na = "?",
@@ -382,7 +382,7 @@ glimpse(heart_raw)
 
 Convert coded categorical variables to factors and define `Disease` as the positive class. For this first version of the exercise, we remove the small number of incomplete rows. In a larger project, imputation must be estimated using training data only and then applied unchanged to validation and test data.
 
-```{r prepare-data}
+```{r trees-prepare-data}
 heart <- heart_raw %>%
   mutate(
     sex = factor(sex, levels = c(0, 1), labels = c("Female", "Male")),
@@ -409,7 +409,7 @@ heart %>%
 
 The test set must remain untouched until final evaluation. Repeatedly selecting a model based on test performance turns the test set into training information and creates an optimistic estimate. `createDataPartition()` performs a stratified split, preserving the approximate class ratio.
 
-```{r split-data}
+```{r trees-split-data}
 set.seed(2026)
 training_rows <- createDataPartition(heart$hd, p = 0.75, list = FALSE)
 
@@ -429,7 +429,7 @@ bind_rows(
 
 We first grow a relatively large tree by setting `cp = 0`. Internal cross-validation estimates prediction error for subtrees of different sizes.
 
-```{r fit-tree}
+```{r trees-fit-tree}
 set.seed(2026)
 tree_large <- rpart(
   hd ~ .,
@@ -444,11 +444,11 @@ printcp(tree_large)
 rpart.plot(tree_large, type = 1, extra = 104)
 ```
 
-The following code applies the one-standard-error rule[^6]. Among trees whose estimated error is no more than one standard error above the minimum, it chooses the largest `CP`, which corresponds to the simplest acceptable subtree.
+The following code applies the one-standard-error rule[^trees-6]. Among trees whose estimated error is no more than one standard error above the minimum, it chooses the largest `CP`, which corresponds to the simplest acceptable subtree.
 
-[^6]: The **one-standard-error rule** chooses the **smallest tree whose cross-validation error is within one standard error of the lowest cross-validation error**.
+[^trees-6]: The **one-standard-error rule** chooses the **smallest tree whose cross-validation error is within one standard error of the lowest cross-validation error**.
 
-```{r prune-tree}
+```{r trees-prune-tree}
 cp_table <- tree_large$cptable
 minimum_error_row <- which.min(cp_table[, "xerror"])
 one_se_limit <- cp_table[minimum_error_row, "xerror"] +
@@ -479,7 +479,7 @@ Using the plotted tree:
 
 #### Suggested solution
 
-```{r exercise-3-solution}
+```{r trees-exercise-3-solution}
 tibble(
   model = c("Large tree", "Pruned tree"),
   nodes = c(nrow(tree_large$frame), nrow(tree_pruned$frame)),
@@ -530,7 +530,7 @@ Draw 1,000 bootstrap samples, each of size `nrow(heart_train)`. Estimate the ave
 
 #### Suggested solution
 
-```{r exercise-4-solution, include=TRUE}
+```{r trees-exercise-4-solution, include=TRUE}
 set.seed(2026)
 n <- nrow(heart_train)
 
@@ -552,7 +552,7 @@ The finite-sample result should be close to the theoretical limits. OOB observat
 
 The following code demonstrates the mechanism directly. Every tree receives a bootstrap sample. Because `rpart` considers all predictors at each split, this is bagging rather than a random forest.
 
-```{r manual-bagging}
+```{r trees-manual-bagging}
 set.seed(2026)
 number_of_trees <- 50
 
@@ -591,7 +591,7 @@ For each test observation, calculate the proportion of trees voting for `Disease
 
 #### Suggested solution
 
-```{r exercise-5-solution, include=TRUE}
+```{r trees-exercise-5-solution, include=TRUE}
 disease_vote_share <- rowMeans(bagged_votes == "Disease")
 
 vote_diagnostics <- heart_test %>%
@@ -610,9 +610,9 @@ Votes close to 0.5 indicate ensemble disagreement. They may be near a decision b
 
 ## Random Forests
 
-Bagged trees can remain strongly correlated because the same dominant predictor may be selected near the top of most trees. A random forest adds **random feature selection**: at each split, only `mtry` randomly selected predictors are eligible. This restriction may weaken an individual tree, but it decorrelates the trees and can improve the aggregate.[^7]
+Bagged trees can remain strongly correlated because the same dominant predictor may be selected near the top of most trees. A random forest adds **random feature selection**: at each split, only `mtry` randomly selected predictors are eligible. This restriction may weaken an individual tree, but it decorrelates the trees and can improve the aggregate.[^trees-7]
 
-[^7]: Breiman, L. (2001). Random Forests. *Machine Learning*, 45, 5-32. <https://doi.org/10.1023/A:1010933404324>.
+[^trees-7]: Breiman, L. (2001). Random Forests. *Machine Learning*, 45, 5-32. <https://doi.org/10.1023/A:1010933404324>.
 
 The algorithm is:
 
@@ -641,7 +641,7 @@ The algorithm is:
 
 For classification, a common starting value is $\sqrt{p}$, where $p$ is the number of predictors.
 
-```{r fit-random-forest}
+```{r trees-fit-random-forest}
 predictor_count <- ncol(heart_train) - 1
 default_mtry <- floor(sqrt(predictor_count))
 
@@ -663,7 +663,7 @@ heart_forest
 
 The OOB estimate uses only trees for which an observation was not selected in the corresponding bootstrap sample. It provides an efficient internal performance estimate without fitting a separate validation set. The held-out test set is still valuable for final, independent evaluation.
 
-```{r plot-oob-error}
+```{r trees-plot-oob-error}
 oob_error <- as_tibble(heart_forest$err.rate) %>%
   mutate(trees = row_number()) %>%
   pivot_longer(
@@ -689,7 +689,7 @@ Fit forests for all possible values of `mtry` from 1 to the number of predictors
 
 #### Suggested solution
 
-```{r exercise-6-solution, cache=TRUE, include=TRUE}
+```{r trees-exercise-6-solution, cache=TRUE, include=TRUE}
 set.seed(2026)
 mtry_results <- map_dfr(seq_len(predictor_count), function(candidate_mtry) {
   candidate_forest <- randomForest(
@@ -729,7 +729,7 @@ Using the test set to select `mtry` would leak test information into model devel
 
 Refit the selected specification on the training set only.
 
-```{r refit-random-forest, include=TRUE}
+```{r trees-refit-random-forest, include=TRUE}
 set.seed(2026)
 heart_forest_tuned <- randomForest(
   hd ~ .,
@@ -758,7 +758,7 @@ For `Disease` as the positive class:
 
 The following helper extracts the same metrics for every model.
 
-```{r metric-helper}
+```{r trees-metric-helper}
 classification_metrics <- function(truth, estimate, model_name) {
   cm <- confusionMatrix(
     data = estimate,
@@ -780,7 +780,7 @@ classification_metrics <- function(truth, estimate, model_name) {
 
 Create test predictions exactly once for the final comparison.
 
-```{r final-predictions}
+```{r trees-final-predictions}
 tree_prediction <- predict(tree_pruned, heart_test, type = "class")
 forest_prediction <- predict(heart_forest_tuned, heart_test, type = "class")
 
@@ -796,7 +796,7 @@ model_comparison
 
 Inspect the random forest confusion matrix as well as its summary metrics.
 
-```{r forest-confusion-matrix}
+```{r trees-forest-confusion-matrix}
 confusionMatrix(
   data = forest_prediction,
   reference = heart_test$hd,
@@ -814,7 +814,7 @@ confusionMatrix(
 
 #### Suggested solution
 
-```{r exercise-7-solution, include=TRUE}
+```{r trees-exercise-7-solution, include=TRUE}
 model_comparison %>%
   pivot_longer(
     cols = -model,
@@ -842,7 +842,7 @@ An ensemble of hundreds of trees is less transparent than one tree. Global varia
 
 Permutation importance measures how much predictive accuracy deteriorates after a variable is permuted. A large decrease suggests that the fitted forest relied on that variable.
 
-```{r variable-importance}
+```{r trees-variable-importance}
 permutation_importance <- importance(heart_forest_tuned, type = 1) %>%
   as.data.frame() %>%
   rownames_to_column("predictor") %>%
@@ -875,7 +875,7 @@ Choose the three highest-ranked predictors and answer:
 
 #### Suggested solution
 
-```{r exercise-8-solution, include=TRUE}
+```{r trees-exercise-8-solution, include=TRUE}
 slice_head(permutation_importance, n = 3)
 ```
 
@@ -899,7 +899,7 @@ Fit a second random forest with a larger weight for the `Disease` class. Compare
 
 #### Suggested solution
 
-```{r challenge-solution, include=TRUE}
+```{r trees-challenge-solution, include=TRUE}
 set.seed(2026)
 weighted_forest <- randomForest(
   hd ~ .,

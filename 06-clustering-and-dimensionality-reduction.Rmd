@@ -12,7 +12,7 @@ output:
     toc_depth: 4
 ---
 
-```{r setup, include=FALSE}
+```{r clustering-setup, include=FALSE}
 knitr::opts_chunk$set(
   echo = TRUE,
   message = FALSE,
@@ -28,9 +28,9 @@ set.seed(2026)
 
 Unsupervised learning analyzes observations for which no response variable is supplied. Its aim is not to predict a known target, but to discover useful structure: groups of similar observations, unusual cases, and lower-dimensional representations of complex data.
 
-This lecture combines theory, worked R examples, and exercises. It uses the NCI60 gene-expression data from *An Introduction to Statistical Learning* (ISLR): 64 cancer cell lines measured on 6,830 genes.[^1]
+This lecture combines theory, worked R examples, and exercises. It uses the NCI60 gene-expression data from *An Introduction to Statistical Learning* (ISLR): 64 cancer cell lines measured on 6,830 genes.[^clustering-1]
 
-[^1]: James, G., Witten, D., Hastie, T., Tibshirani, R., and Taylor, J. (2023). *An Introduction to Statistical Learning: With Applications in R* (2nd ed.). Springer. <https://www.statlearning.com/>.
+[^clustering-1]: James, G., Witten, D., Hastie, T., Tibshirani, R., and Taylor, J. (2023). *An Introduction to Statistical Learning: With Applications in R* (2nd ed.). Springer. <https://www.statlearning.com/>.
 
 | Author | Last Edit | Document Changes | Details |
 |:---|:---|:---|:---|
@@ -59,11 +59,11 @@ By the end of the session, you should be able to:
 
 Install packages once from the R console. Do not put installation commands in an analysis that will be knitted repeatedly.
 
-```{r install-packages, eval=FALSE, results='hide'}
+```{r clustering-install-packages, eval=FALSE, results='hide'}
 install.packages(c("tidyverse", "ISLR2", "cluster", "factoextra"))
 ```
 
-```{r load-packages, results='hide'}
+```{r clustering-load-packages, results='hide'}
 library(tidyverse)
 library(ISLR2)
 library(cluster)
@@ -130,7 +130,7 @@ Two observations have values `age = 20, income = 30000` and `age = 30, income = 
 
 #### Suggested solution
 
-```{r exercise-1-solution}
+```{r clustering-exercise-1-solution}
 person_a <- c(age = 20, income = 30000)
 person_b <- c(age = 30, income = 35000)
 
@@ -141,11 +141,11 @@ The income difference dominates because it is measured in much larger units. Sta
 
 ## Case Study: NCI60 Cancer Cell Lines
 
-The NCI60 data contain gene-expression measurements from 64 cancer cell lines. `NCI60$data` is the numeric expression matrix; `NCI60$labs` gives the cancer-type label. We will not use the labels to create clusters. They are retained only for post hoc interpretation.[^2]
+The NCI60 data contain gene-expression measurements from 64 cancer cell lines. `NCI60$data` is the numeric expression matrix; `NCI60$labs` gives the cancer-type label. We will not use the labels to create clusters. They are retained only for post hoc interpretation.[^clustering-2]
 
-[^2]: Shoemaker, R. H. (2006). The NCI60 human tumour cell line anticancer drug screen. *Nature Reviews Cancer*, 6, 813-823. <https://doi.org/10.1038/nrc1951>.
+[^clustering-2]: Shoemaker, R. H. (2006). The NCI60 human tumour cell line anticancer drug screen. *Nature Reviews Cancer*, 6, 813-823. <https://doi.org/10.1038/nrc1951>.
 
-```{r inspect-nci60}
+```{r clustering-inspect-nci60}
 data(NCI60)
 nci_data <- NCI60$data
 nci_labels <- factor(NCI60$labs)
@@ -156,7 +156,7 @@ table(nci_labels)
 
 Each row is a cell line and each column is a gene. Since genes differ substantially in variability, we standardize the columns before distance-based analysis. `scale()` centers and scales each gene across the 64 cell lines.
 
-```{r prepare-nci60}
+```{r clustering-prepare-nci60}
 nci_scaled <- scale(nci_data)
 
 stopifnot(
@@ -200,7 +200,7 @@ where $\phi_{jm}$ is the loading of gene $j$ on component $m$. The vector of loa
 
 The data have already been standardized, so we explicitly disable a second scaling step.
 
-```{r fit-pca}
+```{r clustering-fit-pca}
 nci_pca <- prcomp(nci_scaled, center = FALSE, scale. = FALSE)
 
 variance_explained <- nci_pca$sdev^2 / sum(nci_pca$sdev^2)
@@ -217,7 +217,7 @@ slice_head(pca_variance, n = 10)
 
 A scree plot shows the variance explained by each component. It helps decide how many components are useful, but it does not provide a universal cut-off. Look for an elbow, cumulative explanatory value, and whether the representation serves the scientific task.
 
-```{r pca-plots}
+```{r clustering-pca-plots}
 ggplot(slice_head(pca_variance, n = 20), aes(component, proportion)) +
   geom_col(fill = "#2C5F2D") +
   geom_line(aes(y = cumulative_proportion), color = "#B23A48") +
@@ -260,7 +260,7 @@ The color labels in this plot are **not** inputs to PCA. They indicate whether a
 
 #### Suggested solution
 
-```{r exercise-2-solution}
+```{r clustering-exercise-2-solution}
 pca_variance %>%
   summarise(
     pc1_and_pc2 = sum(proportion[1:2]),
@@ -287,7 +287,7 @@ The algorithm alternates between assigning each point to the nearest centroid an
 
 Clustering all 6,830 genes is possible, but it may be noisy and computationally harder to interpret. Here we cluster the first 10 PC scores as a transparent dimension-reduction pipeline. The selected number of components is a modeling decision that should be documented.
 
-```{r fit-kmeans}
+```{r clustering-fit-kmeans}
 set.seed(2026)
 pc_for_clustering <- nci_pca$x[, 1:10]
 
@@ -315,7 +315,7 @@ There is no purely automatic answer to the number of clusters. Use several piece
 | Stability | Reproducibility after resampling/perturbation | Requires extra computation |
 | Domain usefulness | Whether groups answer a real question | Can introduce confirmation bias |
 
-```{r choose-k}
+```{r clustering-choose-k}
 k_candidates <- 2:10
 k_diagnostics <- map_dfr(k_candidates, function(k) {
   fit <- kmeans(pc_for_clustering, centers = k, nstart = 100)
@@ -360,7 +360,7 @@ where $a(i)$ is its average distance to members of its own cluster and $b(i)$ is
 
 #### Suggested solution
 
-```{r exercise-3-solution}
+```{r clustering-exercise-3-solution}
 best_silhouette_k <- k_diagnostics %>%
   slice_max(average_silhouette, n = 1, with_ties = FALSE)
 
@@ -389,7 +389,7 @@ The answer depends on linkage, the rule used to measure distance between cluster
 | Single | Smallest pairwise distance | Can create long chains |
 | Ward's method | Increase in within-cluster variation | Often compact, variance-oriented groups |
 
-```{r hierarchical-clustering}
+```{r clustering-hierarchical-clustering}
 nci_distance <- dist(pc_for_clustering)
 
 hc_complete <- hclust(nci_distance, method = "complete")
@@ -405,7 +405,7 @@ par(mfrow = c(1, 1))
 
 ### Cutting and Comparing a Dendrogram
 
-```{r cut-dendrogram}
+```{r clustering-cut-dendrogram}
 ward_clusters <- factor(cutree(hc_ward, k = 4))
 
 cluster_composition <- tibble(
@@ -431,7 +431,7 @@ The label table is descriptive, not a supervised performance score. Clusters may
 
 #### Suggested solution
 
-```{r exercise-4-solution}
+```{r clustering-exercise-4-solution}
 linkage_clusters <- tibble(
   cell_line = seq_along(nci_labels),
   complete = cutree(hc_complete, k = 4),
@@ -459,7 +459,7 @@ Unsupervised results are hypotheses about structure, not final discoveries by th
 
 The following exercise repeatedly omits 20% of cell lines, refits k-means, and records the total within-cluster sum of squares. This does not align cluster labels across runs, so it measures only one aspect of stability. More complete studies compare co-clustering or adjusted agreement on overlapping observations.
 
-```{r stability-check}
+```{r clustering-stability-check}
 set.seed(2026)
 stability_wss <- map_dbl(seq_len(50), function(iteration) {
   rows <- sample(seq_len(nrow(pc_for_clustering)), size = floor(0.8 * nrow(pc_for_clustering)))

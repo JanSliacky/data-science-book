@@ -12,7 +12,7 @@ output:
     toc: yes
 ---
 
-```{r setup, include=FALSE}
+```{r boosting-setup, include=FALSE}
 knitr::opts_chunk$set(
   echo = TRUE,
   message = FALSE,
@@ -31,13 +31,13 @@ This tutorial continues from decision trees and random forests to **boosting**. 
 We study two important methods:
 
 1.  **AdaBoost**, which repeatedly increases the influence of incorrectly classified training observations; and
-2.  **XGBoost**, an efficient gradient-boosted-tree implementation that optimizes a differentiable loss function with explicit regularization.[^1]
+2.  **XGBoost**, an efficient gradient-boosted-tree implementation that optimizes a differentiable loss function with explicit regularization.[^boosting-1]
 
-[^1]: Chen, T., and Guestrin, C. (2016). XGBoost: A Scalable Tree Boosting System. *Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, 785-794. <https://doi.org/10.1145/2939672.2939785>.
+[^boosting-1]: Chen, T., and Guestrin, C. (2016). XGBoost: A Scalable Tree Boosting System. *Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, 785-794. <https://doi.org/10.1145/2939672.2939785>.
 
-The practical work uses the Cleveland heart disease data supplied with the course materials.[^2]
+The practical work uses the Cleveland heart disease data supplied with the course materials.[^boosting-2]
 
-[^2]: Janosi, A., Steinbrunn, W., Pfisterer, M., and Detrano, R. (1988). *Heart Disease*. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>.
+[^boosting-2]: Janosi, A., Steinbrunn, W., Pfisterer, M., and Detrano, R. (1988). *Heart Disease*. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>.
 
 By the end of this session, you should be able to:
 
@@ -59,11 +59,11 @@ By the end of this session, you should be able to:
 
 Install packages once from the R console. Do not include installation commands in a document that is knitted repeatedly.
 
-```{r install-packages, eval=FALSE, message=FALSE, warning=FALSE, include=FALSE}
+```{r boosting-install-packages, eval=FALSE, message=FALSE, warning=FALSE, include=FALSE}
 # install.packages(c("tidyverse", "caret", "adabag", "xgboost"))
 ```
 
-```{r load-packages}
+```{r boosting-load-packages}
 library(tidyverse)
 library(caret)
 library(adabag)
@@ -95,9 +95,9 @@ Boosting is not automatically better than a random forest. It can model complex 
 
 ## AdaBoost
 
-AdaBoost, short for **Adaptive Boosting**, is one of the earliest and most influential boosting algorithms.[^3] It starts with equal observation weights. After a weak learner misclassifies an observation, AdaBoost increases that observation's weight, making it more influential in the next round.
+AdaBoost, short for **Adaptive Boosting**, is one of the earliest and most influential boosting algorithms.[^boosting-3] It starts with equal observation weights. After a weak learner misclassifies an observation, AdaBoost increases that observation's weight, making it more influential in the next round.
 
-[^3]: Freund, Y., and Schapire, R. E. (1997). A Decision-Theoretic Generalization of On-Line Learning and an Application to Boosting. *Journal of Computer and System Sciences*, 55(1), 119-139. <https://doi.org/10.1006/jcss.1997.1504>.
+[^boosting-3]: Freund, Y., and Schapire, R. E. (1997). A Decision-Theoretic Generalization of On-Line Learning and an Application to Boosting. *Journal of Computer and System Sciences*, 55(1), 119-139. <https://doi.org/10.1006/jcss.1997.1504>.
 
 ### AdaBoost Algorithm
 
@@ -153,7 +153,7 @@ Suppose a weak classifier has weighted error $\varepsilon_1=0.20$.
 
 #### Suggested solution
 
-```{r exercise-1-solution}
+```{r boosting-exercise-1-solution}
 error_1 <- 0.20
 alpha_1 <- 0.5 * log((1 - error_1) / error_1)
 
@@ -185,7 +185,7 @@ AdaBoost's focus on difficult cases is useful when those cases contain learnable
 
 The original response `hd` ranges from 0 to 4. We convert `0` to `Healthy` and any positive value to `Disease`. This is an educational exercise, not a clinical model.
 
-```{r load-and-prepare-data}
+```{r boosting-load-and-prepare-data}
 heart_raw <- read_csv(
   "data/processed.cleveland.data.csv",
   na = "?",
@@ -216,7 +216,7 @@ heart %>%
 
 Keep the test set separate. All decisions about the model specification, including the number of boosting rounds, must use only training data or resampling performed inside the training data.
 
-```{r split-data}
+```{r boosting-split-data}
 set.seed(2026)
 training_rows <- createDataPartition(heart$hd, p = 0.75, list = FALSE)
 # adabag's formula interface expects a base data.frame, not a tibble.
@@ -228,7 +228,7 @@ heart_test <- as.data.frame(heart[-training_rows, ])
 
 `adabag::boosting()` accepts a formula and factor response. We use its direct observation-weight implementation (`boos = FALSE`) rather than weighted bootstrap resampling. In `adabag`, weighted resampling can repeatedly retry when a sampled data set cannot produce a split, which may appear to freeze the session. Its direct-weight formula interface also requires the base `data.frame` created above. Setting `maxdepth = 1` creates decision stumps.
 
-```{r fit-adaboost, message=FALSE, warning=FALSE}
+```{r boosting-fit-adaboost, message=FALSE, warning=FALSE}
 set.seed(2026)
 ada_stumps <- boosting(
   hd ~ .,
@@ -280,7 +280,7 @@ The `cp = -1` setting allows each stump to split whenever its other constraints 
 
 Unlike a random forest's OOB estimate, AdaBoost does not provide a directly comparable OOB error curve. We use repeated cross-validation on the training data. The test data remain untouched.
 
-```{r tune-adaboost, cache=TRUE}
+```{r boosting-tune-adaboost, cache=TRUE}
 set.seed(2026)
 ada_grid <- tibble(mfinal = c(25, 50, 100, 200))
 folds <- createFolds(heart_train$hd, k = 5, returnTrain = FALSE)
@@ -314,7 +314,7 @@ ada_cv <- map_dfr(ada_grid$mfinal, function(candidate_rounds) {
 ada_cv
 ```
 
-```{r select-and-refit-adaboost}
+```{r boosting-select-and-refit-adaboost}
 best_ada_rounds <- ada_cv %>%
   slice_max(cv_accuracy, n = 1, with_ties = FALSE) %>%
   pull(mfinal)
@@ -410,7 +410,7 @@ The prediction loss is summed over observations, while the squared leaf scores a
 
 XGBoost needs a numeric matrix. `model.matrix()` creates one-hot indicator columns for factors. We construct the design matrix from a formula based on the training data and apply the same terms to the test data. This guarantees matching columns without using test outcomes to create features.
 
-```{r xgboost-matrices}
+```{r boosting-xgboost-matrices}
 xgb_terms <- terms(hd ~ ., data = heart_train)
 xgb_train <- model.matrix(xgb_terms, heart_train)[, -1, drop = FALSE]
 xgb_test <- model.matrix(xgb_terms, heart_test)[, -1, drop = FALSE]
@@ -429,7 +429,7 @@ It is normal that the matrix contains several columns for one categorical clinic
 
 The following small grid illustrates honest tuning. `xgb.cv()` creates stratified folds from the training data and evaluates classification error. The `early_stopping_rounds` rule stops a candidate when validation error has not improved for 20 rounds.
 
-```{r tune-xgboost, cache=TRUE}
+```{r boosting-tune-xgboost, cache=TRUE}
 set.seed(2026)
 xgb_grid <- crossing(
   max_depth = c(1, 2, 3),
@@ -469,7 +469,7 @@ xgb_tuning <- pmap_dfr(xgb_grid, function(max_depth, eta, min_child_weight) {
 xgb_tuning %>% arrange(cv_error)
 ```
 
-```{r select-and-fit-xgboost}
+```{r boosting-select-and-fit-xgboost}
 best_xgb <- xgb_tuning %>%
   slice_min(cv_error, n = 1, with_ties = FALSE)
 
@@ -505,7 +505,7 @@ Refit XGBoost with `eta = 0.01` and increase `nrounds` to 1,500 with early stopp
 
 For `Disease` as the positive class, report several metrics. Accuracy alone can conceal poor detection of disease if one class is more common.
 
-```{r metric-helper}
+```{r boosting-metric-helper}
 classification_metrics <- function(truth, estimate, model_name) {
   cm <- confusionMatrix(
     data = estimate,
@@ -527,7 +527,7 @@ classification_metrics <- function(truth, estimate, model_name) {
 
 AdaBoost returns a class prediction. XGBoost produces probabilities, so we convert them to classes with an explicit $0.5$ threshold. This threshold is a modeling choice, not a universal rule; choose it on training resamples if error costs are asymmetric.
 
-```{r final-predictions}
+```{r boosting-final-predictions}
 ada_prediction <- predict(ada_tuned, newdata = heart_test)$class %>%
   factor(levels = levels(heart_test$hd))
 
@@ -554,7 +554,7 @@ model_comparison
 | `precision` | Precision / Positive predictive value | \\(\\frac{TP}{TP+FP}\\) | Of patients **predicted to have disease**, what proportion actually have it? |
 | `balanced_accuracy` | Balanced accuracy | \\(\\frac{\\text{Sensitivity}+\\text{Specificity}}{2}\\) | How well does the model identify both classes, giving each class equal importance? |
 
-```{r xgboost-confusion-matrix}
+```{r boosting-xgboost-confusion-matrix}
 confusionMatrix(
   data = xgb_prediction,
   reference = heart_test$hd,
@@ -570,7 +570,7 @@ Which threshold would you use if a false negative were much more costly than a f
 
 #### Suggested solution
 
-```{r exercise-4-solution}
+```{r boosting-exercise-4-solution}
 threshold_results <- map_dfr(seq(0.20, 0.80, by = 0.05), function(threshold) {
   estimate <- if_else(xgb_probability >= threshold, "Disease", "Healthy") %>%
     factor(levels = levels(heart_test$hd))
@@ -605,7 +605,7 @@ A lower threshold usually increases sensitivity by classifying more observations
 
 XGBoost can report how often a feature was used in splits (`weight`), the average gain from its splits (`gain`), or the average coverage of observations affected by its splits (`cover`). These are model-based summaries, not causal effects.
 
-```{r xgboost-importance}
+```{r boosting-xgboost-importance}
 xgb_importance <- xgb.importance(
   feature_names = colnames(xgb_train),
   model = xgb_tuned

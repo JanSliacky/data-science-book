@@ -6,4 +6,13 @@ Description: Source files and build dependencies for the Data Science Book.
 Imports:
     bookdown,
     knitr,
-    rmarkdown
+    rmarkdown,
+    tidyverse,
+    rpart,
+    rpart.plot,
+    randomForest,
+    caret,
+    adabag,
+    xgboost,
+    ISLR2,
+    cluster

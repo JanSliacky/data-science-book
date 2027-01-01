@@ -10,7 +10,7 @@ output:
     toc: true
 ---
 
-```{r setup, include=FALSE}
+```{r deployment-setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 ```
 
@@ -151,9 +151,9 @@ We did not use tidyverse, only necessary parts since the full tidyverse would sl
 
 ## Shiny app
 
-For the presenation purposes, the Shiny framework is our preferred choice. This allows you to create the interactive app that can be accessed everywhere (for more info read the documentation[^1]). See closely how the initial code is being transformed.
+For the presenation purposes, the Shiny framework is our preferred choice. This allows you to create the interactive app that can be accessed everywhere (for more info read the documentation[^deployment-1]). See closely how the initial code is being transformed.
 
-[^1]: [The Shiny documentation](https://www.rdocumentation.org/packages/shiny/versions/1.9.1)
+[^deployment-1]: [The Shiny documentation](https://www.rdocumentation.org/packages/shiny/versions/1.9.1)
 
 The shiny framework uses two basic objects - **the ui** (i.e. frontend) and **the server** (i.e. backend). The frontend is interactive. In this example case, you can upload your own data (the limiting factor - the structure has to be the same as the example data) and you can specify the size of the training and the testing sample.
 
@@ -374,9 +374,9 @@ CMD ["R", "-e", "shiny::runApp('/app', host = '0.0.0.0', port = 3838)"]
 
 The FROM part is the instruction for docker to use the rocker/shiny image from the dockerhub. This image is made for the shiny applications.
 
-Sometimes this process is not an easy one and more dependencies should be used. However, the rocker/shiny image from dockerhub is satisfactory in this case. For more read the official docker documentation. [^2]
+Sometimes this process is not an easy one and more dependencies should be used. However, the rocker/shiny image from dockerhub is satisfactory in this case. For more read the official docker documentation. [^deployment-2]
 
-[^2]: [The official Docker documentation.](https://docs.docker.com/)
+[^deployment-2]: [The official Docker documentation.](https://docs.docker.com/)
 
 ## Going live
 

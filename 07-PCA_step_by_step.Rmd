@@ -11,7 +11,7 @@ output:
     toc_depth: 4
 ---
 
-```{r setup, include=FALSE}
+```{r pca-setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, digits = 6)
 options(digits = 6)
 ```
@@ -53,7 +53,7 @@ Rows represent objects or observations. Columns represent variables or features.
 
 Here, we can obtain four principal components. Reducing dimensions means retaining fewer than four.
 
-```{r original-data}
+```{r pca-original-data}
 X <- matrix(c(
   12, 21, 31, 42,
    8, 19, 31, 42,
@@ -110,7 +110,7 @@ Every column now has mean zero.
 
 **Why center?** PCA should describe how observations vary around their average. Centering moves that average to the origin.
 
-```{r centering}
+```{r pca-centering}
 mu <- colMeans(X)
 C <- sweep(X, 2, mu, FUN = "-")
 mu
@@ -174,7 +174,7 @@ Each column now has mean $0$, sample variance $1$, and sample standard deviation
 
 A constant column has $s_j=0$; remove it before standardization because it contains no variation.
 
-```{r standardization}
+```{r pca-standardization}
 s <- apply(X, 2, sd)
 stopifnot(all(s > 0))
 Z <- sweep(C, 2, s, FUN = "/")
@@ -244,7 +244,7 @@ $$
 1+1+1+1=4.
 $$
 
-```{r covariance}
+```{r pca-covariance}
 S <- crossprod(Z) / (n - 1)
 round(S, 6)
 sum(diag(S))
@@ -393,7 +393,7 @@ $$
 
 The following code implements the specific LU factors derived above, rather than a general-purpose LU routine:
 
-```{r lu-factorization}
+```{r pca-lu-factorization}
 example_lu <- function(lambda) {
   a <- 1 - lambda
   r <- 1 / sqrt(6)
@@ -503,7 +503,7 @@ Here, $z_j$ means the standardized value of variable $j$ for a particular observ
 
 Variables 1 and 2 move together strongly, so their joint level varies much more than their difference.
 
-```{r ordered-eigenvalues}
+```{r pca-ordered-eigenvalues}
 lambda <- c(1.8, 1 + 1/sqrt(6), 1 - 1/sqrt(6), 0.2)
 variance_table <- data.frame(
   Component = paste0("PC", 1:p),
@@ -560,7 +560,7 @@ $$
 
 Rows still represent the same five observations. Columns now represent PC1 through PC4.
 
-```{r scores}
+```{r pca-scores}
 V <- cbind(
   PC1 = c(1, 1, 0, 0),
   PC2 = c(0, 0, 1, 1),
@@ -584,7 +584,7 @@ $$
 
 This confirms that each component's variance equals its eigenvalue, and different components have zero covariance: they are uncorrelated. Uncorrelated components are not necessarily statistically independent.
 
-```{r check-score-covariance}
+```{r pca-check-score-covariance}
 round(crossprod(T) / (n - 1), 6)
 ```
 
@@ -612,7 +612,7 @@ We have reduced the data from **5 × 4 to 5 × 2**.
 
 “80.21% preserved” refers to variance, not prediction accuracy or the percentage of original values recovered.
 
-```{r reduced-data}
+```{r pca-reduced-data}
 k <- 2
 V_k <- V[, seq_len(k), drop = FALSE]
 T_k <- Z %*% V_k
@@ -635,7 +635,7 @@ $$
 
 Using all four PCs reconstructs the original data exactly, apart from numerical rounding. Keeping fewer PCs loses some detail; PCA chooses the retained directions to minimize total squared reconstruction error in the space being analyzed—here, the standardized data.
 
-```{r reconstruction}
+```{r pca-reconstruction}
 Z_hat <- T_k %*% t(V_k)
 X_hat <- sweep(sweep(Z_hat, 2, s, FUN = "*"), 2, mu, FUN = "+")
 round(X_hat, 4)
@@ -655,7 +655,7 @@ In the last formula, the new standardized observation is represented as a row ve
 
 `prcomp()` performs PCA using singular value decomposition. It avoids constructing and solving the characteristic polynomial explicitly.
 
-```{r builtin-pca}
+```{r pca-builtin-pca}
 fit <- prcomp(X, center = TRUE, scale. = TRUE)
 summary(fit)
 fit$rotation  # Component weights; signs may differ from the hand calculation.
