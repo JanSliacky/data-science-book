@@ -1,12 +1,9 @@
-# Getting started {#getting-started}
+# Goal of this book {#goal-of-this-book}
 
-This sample chapter demonstrates executable R code and tables.
-Replace it with your own article when you are ready.
+I started to create material for Elements of statistical learning couple of years ago. Last straw was the english programme with TUKE. I decided to collect and enhance all the materials I created together with  mathenatical explanations and hints for intuitive understanding. My aim is to explain the concepts of the data science even to layman with no deep knowledge of mathematics. However, some knowledge of math is needed.
 
-## An example dataset
+This book is not a finished opus but a living organism. We will add, correct, delete and rewrite any part we feel outdated or unclear for the student. You can consider it to be the source of the knowledge neeeded to pass the Elements of statistical learning course at FIIT. 
 
-R includes the `mtcars` dataset. Here are its first six rows:
+Enjoy all new knowledge here. Data science is a great area of human knowledge. You will learn it is not just a science. Manytimes it is a pure art.
 
-```{r example-table}
-knitr::kable(head(mtcars), caption = "A sample of the mtcars dataset.")
-```
+Good luck!
