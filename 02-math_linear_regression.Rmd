@@ -13,9 +13,9 @@ output:
 
 Welcome to The Elements of Statistical Learning!
 
-This tutorial from the ESL course explains the mathematics behind simple linear regression, least squares, and gradient descent. The course loosely follows the book *An Introduction to Statistical Learning with Applications in R*[^1].
+This tutorial from the ESL course explains the mathematics behind simple linear regression, least squares, and gradient descent. The course loosely follows the book *An Introduction to Statistical Learning with Applications in R*[^linear-source].
 
-[^1]: James, Gareth, Daniela Witten, Trevor Hastie, and Robert Tibshirani. 2021. *An Introduction to Statistical Learning: With Applications in R*. 2nd ed. New York: Springer (<https://www.statlearning.com/>).
+[^linear-source]: James, Gareth, Daniela Witten, Trevor Hastie, and Robert Tibshirani. 2021. *An Introduction to Statistical Learning: With Applications in R*. 2nd ed. New York: Springer (<https://www.statlearning.com/>).
 
 The following changelog records document versions and updates.
 
@@ -41,7 +41,7 @@ Linear regression predicts a numeric response by fitting a straight line to obse
 
 We will use the same small dataset throughout the tutorial. Suppose that $x$ is the number of hours studied and $y$ is a test score measured on a simplified scale.
 
-```{r setup, message=FALSE, warning=FALSE, include=FALSE}
+```{r linear-setup, message=FALSE, warning=FALSE, include=FALSE}
 study_data <- data.frame(
   hours = c(1, 2, 3),
   score = c(2, 3, 5)
@@ -52,7 +52,7 @@ study_data
 
 The dataset contains the three points $(1,2)$, $(2,3)$, and $(3,5)$. They do not lie exactly on one straight line, so any fitted line must make at least a small error.
 
-```{r observed-data, fig.width=7, fig.height=4.5}
+```{r linear-observed-data, fig.width=7, fig.height=4.5}
 plot(
   study_data$hours,
   study_data$score,
@@ -107,7 +107,7 @@ $$
 
 The observed score at $x=3$ is $y=5$, whereas the line predicts $\hat{y}=4$.
 
-```{r first-prediction, message=TRUE, warning=FALSE, include=FALSE}
+```{r linear-first-prediction, message=TRUE, warning=FALSE, include=FALSE}
 beta_0 <- 1
 beta_1 <- 1
 x <- 3
@@ -154,7 +154,7 @@ Apply the candidate line to all three observations:
 
 The same calculation can be performed on entire vectors in R.
 
-```{r residuals}
+```{r linear-residuals}
 study_data$prediction <- beta_0 + beta_1 * study_data$hours
 study_data$residual <- study_data$score - study_data$prediction
 
@@ -184,7 +184,7 @@ $$
 \end{aligned}
 $$
 
-```{r sse-example, message=FALSE,warning=FALSE, include=FALSE}
+```{r linear-sse-example, message=FALSE,warning=FALSE, include=FALSE}
 squared_errors <- study_data$residual^2
 sse <- sum(squared_errors)
 
@@ -207,7 +207,7 @@ $$
 \operatorname{MSE} = \frac{1}{3}=0.\overline{3}.
 $$
 
-```{r mse-example, message=FALSE,warning=FALSE, include=FALSE}
+```{r linear-mse-example, message=FALSE,warning=FALSE, include=FALSE}
 mse <- mean(study_data$residual^2)
 mse
 ```
@@ -226,7 +226,7 @@ $$
 J(1,1)=\frac{1}{2(3)}(1)=\frac{1}{6}\approx 0.1667.
 $$
 
-```{r cost-example, message=FALSE,warning=FALSE, include=FALSE}
+```{r linear-cost-example, message=FALSE,warning=FALSE, include=FALSE}
 cost <- sse / (2 * nrow(study_data))
 cost
 ```
@@ -326,7 +326,7 @@ $$
 \boxed{\hat{y}=\frac{1}{3}+\frac{3}{2}x}.
 $$
 
-```{r closed-form-coefficients, message=FALSE,warning=FALSE}
+```{r linear-closed-form-coefficients, message=FALSE,warning=FALSE}
 x <- study_data$hours
 y <- study_data$score
 
@@ -373,7 +373,7 @@ $$
 
 This is smaller than the SSE of $1$ obtained for our first candidate line.
 
-```{r fitted-line, fig.width=7, fig.height=4.5}
+```{r linear-fitted-line, fig.width=7, fig.height=4.5}
 least_squares_prediction <- beta_0_closed + beta_1_closed * x
 least_squares_residual <- y - least_squares_prediction
 
@@ -888,7 +888,7 @@ $$
 
 After one update, the predictions are $(1.1,1.8667,2.6333)$ and the cost is approximately $1.2824$. One gradient step has substantially reduced the error.
 
-```{r one-gradient-step}
+```{r linear-one-gradient-step}
 beta_0 <- 0
 beta_1 <- 0
 alpha <- 0.1
@@ -919,7 +919,7 @@ c(
 
 One update improves the line, but does not yet reach the minimum. We repeat the same calculation many times. The following implementation stores the cost and coefficient values so that we can inspect the learning process.
 
-```{r gradient-descent-function}
+```{r linear-gradient-descent-function}
 gradient_descent <- function(x, y, alpha = 0.1, iterations = 1000) {
   beta_0 <- 0
   beta_1 <- 0
@@ -966,7 +966,7 @@ c(intercept = gd_fit$beta_0, slope = gd_fit$beta_1)
 
 The result approaches $\hat{\beta}_0=1/3$ and $\hat{\beta}_1=3/2$, the same values obtained from the closed-form solution.
 
-```{r convergence-plot, fig.width=7, fig.height=4.5}
+```{r linear-convergence-plot, fig.width=7, fig.height=4.5}
 plot(
   gd_fit$history$iteration,
   gd_fit$history$cost,
@@ -985,7 +985,7 @@ The steep drop at the beginning shows that early updates make large improvements
 
 R's `lm()` function computes the least-squares coefficients directly.
 
-```{r lm-verification}
+```{r linear-lm-verification}
 lm_fit <- lm(score ~ hours, data = study_data)
 
 rbind(
@@ -1150,7 +1150,7 @@ $$
 
 These are exactly the two derivatives calculated by hand earlier.
 
-```{r matrix-example}
+```{r linear-matrix-example}
 X <- cbind(intercept = 1, hours = x)
 beta <- c(0, 0)
 
@@ -1238,7 +1238,7 @@ and therefore $\hat{\beta}_0=1/3$.
 
 In numerical software, solving the linear system in Equation (7) is generally preferred to explicitly calculating the inverse.
 
-```{r matrix-closed-form}
+```{r linear-matrix-closed-form}
 beta_matrix <- solve(crossprod(X), crossprod(X, y))
 beta_matrix
 ```
@@ -1255,7 +1255,7 @@ The learning rate controls step size:
 
 Predictors with very different scales can make one learning rate difficult to choose. Standardizing each predictor to have mean zero and standard deviation one often improves gradient descent. In our small example, $x$ already has a modest range, so $\alpha=0.1$ works well.
 
-```{r learning-rates, fig.width=7, fig.height=4.5}
+```{r linear-learning-rates, fig.width=7, fig.height=4.5}
 slow_fit <- gradient_descent(x, y, alpha = 0.01, iterations = 100)
 steady_fit <- gradient_descent(x, y, alpha = 0.1, iterations = 100)
 
@@ -1340,7 +1340,7 @@ Understanding these steps turns linear regression from a black-box function into
 
 The `lm()` function fits the regression line, while `summary()` adds statistical information about the fit.
 
-```{r lm-summary}
+```{r linear-lm-summary}
 lm_fit <- lm(score ~ hours, data = study_data)
 summary(lm_fit)
 ```

@@ -8,6 +8,10 @@ My personal book on data science, written in R Markdown and published with bookd
 
 Add a file such as `03-data-cleaning.Rmd` in the repository root, starting with
 `# Data cleaning`. Use `##` for sections and unique names for R code chunks.
+For example, name chunks `linear-setup` and `logistic-setup` instead of reusing
+`setup` in multiple chapters. Footnote identifiers must also be unique across
+the book.
+
 Chapters are discovered automatically: `index.Rmd` comes first, followed by the
 remaining `.Rmd` files in filename order. Use zero-padded numeric prefixes to
 control the order. Files starting with `_` are excluded.

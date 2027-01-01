@@ -13,9 +13,9 @@ output:
 
 Welcome to The Elements of Statistical Learning!
 
-This tutorial explains the mathematics behind binary logistic regression, maximum likelihood, cross-entropy, and gradient descent. The course loosely follows the book *An Introduction to Statistical Learning with Applications in R*[^1].
+This tutorial explains the mathematics behind binary logistic regression, maximum likelihood, cross-entropy, and gradient descent. The course loosely follows the book *An Introduction to Statistical Learning with Applications in R*[^logistic-source].
 
-[^1]: James, Gareth, Daniela Witten, Trevor Hastie, and Robert Tibshirani. 2021. *An Introduction to Statistical Learning: With Applications in R*. 2nd ed. New York: Springer (<https://www.statlearning.com/>).
+[^logistic-source]: James, Gareth, Daniela Witten, Trevor Hastie, and Robert Tibshirani. 2021. *An Introduction to Statistical Learning: With Applications in R*. 2nd ed. New York: Springer (<https://www.statlearning.com/>).
 
 The following changelog records document versions and updates.
 
@@ -41,7 +41,7 @@ Linear regression predicts an unrestricted numeric value. It is therefore unsuit
 
 We will use the same small dataset throughout the tutorial. Here, $x$ is the number of practice sessions and $y$ indicates whether a student passed a short quiz.
 
-```{r setup, message=FALSE, warning=FALSE, include=FALSE}
+```{r logistic-setup, message=FALSE, warning=FALSE, include=FALSE}
 quiz_data <- data.frame(
   sessions = 0:5,
   passed = c(0, 0, 1, 0, 1, 1)
@@ -52,7 +52,7 @@ quiz_data
 
 The response is binary: $y_i=1$ means pass and $y_i=0$ means fail. The observations overlap, so practice sessions are informative but do not determine the result perfectly.
 
-```{r observed-data, fig.width=7, fig.height=4.5}
+```{r logistic-observed-data, fig.width=7, fig.height=4.5}
 plot(
   quiz_data$sessions,
   quiz_data$passed,
@@ -117,7 +117,7 @@ $$
 
 The model assigns approximately an $80.22\%$ probability of passing. A common classification rule predicts class $1$ when $\hat p\geq0.5$ and class $0$ otherwise.
 
-```{r first-prediction}
+```{r logistic-first-prediction}
 beta_0 <- -1
 beta_1 <- 0.8
 x <- 3
@@ -131,7 +131,7 @@ c(linear_score = z, probability = p_hat, predicted_class = p_hat >= 0.5)
 
 Large negative scores produce probabilities close to zero, while large positive scores produce probabilities close to one. At $z=0$, the probability is exactly $0.5$.
 
-```{r sigmoid-plot, fig.width=7, fig.height=4.5}
+```{r logistic-sigmoid-plot, fig.width=7, fig.height=4.5}
 z_values <- seq(-6, 6, length.out = 300)
 plot(
   z_values, plogis(z_values),
@@ -190,7 +190,7 @@ $$
 
 For the candidate model above, $\exp(0.8)\approx2.23$. Each additional practice session multiplies the odds of passing by about $2.23$, holding other predictors fixed. This does **not** mean that probability increases by $2.23$ or by $223$ percentage points; the change in probability depends on the starting probability.
 
-```{r odds-ratio}
+```{r logistic-odds-ratio}
 exp(beta_1)
 ```
 
@@ -245,7 +245,7 @@ $$
 
 The loss strongly penalizes confident incorrect predictions. If $y_i=1$ but $p_i$ is close to zero, then $-\log(p_i)$ is very large.
 
-```{r cross-entropy-example}
+```{r logistic-cross-entropy-example}
 binary_cross_entropy <- function(y, p) {
   # Clipping avoids log(0) from finite-precision calculations.
   p <- pmin(pmax(p, 1e-15), 1 - 1e-15)
@@ -262,7 +262,7 @@ c(
 
 With $\beta_0=0$ and $\beta_1=0$, every score is zero and every predicted probability is $0.5$. Its cross-entropy is $-\log(0.5)\approx0.6931$ for every observation, regardless of class.
 
-```{r baseline-loss}
+```{r logistic-baseline-loss}
 x <- quiz_data$sessions
 y <- quiz_data$passed
 baseline_probability <- plogis(rep(0, length(y)))
@@ -370,7 +370,7 @@ $$
 \beta_1=0-0.5(-0.5833)\approx0.2917.
 $$
 
-```{r one-gradient-step}
+```{r logistic-one-gradient-step}
 beta_0 <- 0
 beta_1 <- 0
 alpha <- 0.5
@@ -398,7 +398,7 @@ c(
 
 The following function implements batch gradient descent. It saves the coefficients and loss at every iteration so that the optimization can be inspected.
 
-```{r gradient-descent-function}
+```{r logistic-gradient-descent-function}
 logistic_gradient_descent <- function(x, y, alpha = 0.2, iterations = 5000) {
   beta_0 <- 0
   beta_1 <- 0
@@ -433,7 +433,7 @@ gd_fit <- logistic_gradient_descent(x, y)
 c(intercept = gd_fit$beta_0, sessions = gd_fit$beta_1)
 ```
 
-```{r convergence-plot, fig.width=7, fig.height=4.5}
+```{r logistic-convergence-plot, fig.width=7, fig.height=4.5}
 plot(
   gd_fit$history$iteration,
   gd_fit$history$loss,
@@ -452,7 +452,7 @@ The loss decreases quickly at first and then levels off as the gradient approach
 
 R fits logistic regression with `glm()` and `family = binomial`. The default link for a binomial model is the logit link.
 
-```{r glm-verification}
+```{r logistic-glm-verification}
 glm_fit <- glm(passed ~ sessions, data = quiz_data, family = binomial())
 
 rbind(
@@ -465,7 +465,7 @@ rbind(
 
 ### Plotting the Fitted Probability Curve
 
-```{r fitted-curve, fig.width=7, fig.height=4.5}
+```{r logistic-fitted-curve, fig.width=7, fig.height=4.5}
 grid <- seq(-0.5, 5.5, length.out = 300)
 fitted_probability <- predict(glm_fit, newdata = data.frame(sessions = grid), type = "response")
 
@@ -499,7 +499,7 @@ $$
 
 The threshold depends on the application. For a medical screening test, missing a true positive may be much more costly than a false positive, so a threshold below $0.5$ may be appropriate.
 
-```{r classification}
+```{r logistic-classification}
 quiz_data$probability <- predict(glm_fit, type = "response")
 quiz_data$predicted_class <- as.integer(quiz_data$probability >= 0.5)
 
@@ -541,7 +541,7 @@ $$
 
 This is the direct generalization of the two scalar gradients. Unlike linear regression, setting this gradient to zero does not yield a closed-form formula for $\hat{\boldsymbol\beta}$ because $\mathbf p$ itself depends nonlinearly on $\boldsymbol\beta$.
 
-```{r matrix-gradient}
+```{r logistic-matrix-gradient}
 X <- cbind(intercept = 1, sessions = x)
 beta <- c(0, 0)
 p <- plogis(drop(X %*% beta))
@@ -564,7 +564,7 @@ Complete separation deserves special attention. If every observation on one side
 
 ## Interpreting `summary(glm())`
 
-```{r glm-summary}
+```{r logistic-glm-summary}
 summary(glm_fit)
 ```
 
@@ -582,7 +582,7 @@ The model formula `passed ~ sessions` means that `passed` is the binary response
 
 Exponentiate a slope coefficient to obtain its odds ratio:
 
-```{r coefficient-interpretation}
+```{r logistic-coefficient-interpretation}
 odds_ratio <- exp(coef(glm_fit)["sessions"])
 odds_ratio
 ```
@@ -593,7 +593,7 @@ The small example is intended to show the calculation, not to support strong sta
 
 The learning rate controls how far gradient descent moves on each iteration. A small value converges slowly. A suitable value decreases loss smoothly. A value that is too large can make loss oscillate or increase.
 
-```{r learning-rates, fig.width=7, fig.height=4.5}
+```{r logistic-learning-rates, fig.width=7, fig.height=4.5}
 slow_fit <- logistic_gradient_descent(x, y, alpha = 0.02, iterations = 300)
 steady_fit <- logistic_gradient_descent(x, y, alpha = 0.2, iterations = 300)
 
