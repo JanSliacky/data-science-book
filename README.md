@@ -1,6 +1,6 @@
 # Data Science Book
 
-A book written in R Markdown and published with bookdown.
+My personal book on data science, written in R Markdown and published with bookdown.
 
 [Read the book](https://JanSliacky.github.io/data-science-book/)
 
