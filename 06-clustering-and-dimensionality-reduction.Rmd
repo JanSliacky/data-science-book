@@ -23,16 +23,6 @@ set.seed(2026)
 
 # Unsupervised Learning: Clustering and Dimensionality Reduction
 
-Unsupervised learning analyzes observations for which no response variable is supplied. Its aim is not to predict a known target, but to discover useful structure: groups of similar observations, unusual cases, and lower-dimensional representations of complex data.
-
-This lecture combines theory, worked R examples, and exercises. It uses the NCI60 gene-expression data from *An Introduction to Statistical Learning* (ISLR): 64 cancer cell lines measured on 6,830 genes.[^clustering-1]
-
-[^clustering-1]: James, G., Witten, D., Hastie, T., Tibshirani, R., and Taylor, J. (2023). *An Introduction to Statistical Learning: With Applications in R* (2nd ed.). Springer. <https://www.statlearning.com/>.
-
-| Author | Last Edit | Document Changes | Details |
-|:---|:---|:---|:---|
-| Jan Sliacky | 29-09-2026 | First version | Lecture and exercises for the English AI study programme |
-
 ## Learning Outcomes
 
 By the end of the session, you should be able to:

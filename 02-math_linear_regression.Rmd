@@ -9,19 +9,7 @@ output:
     toc_depth: 4
 ---
 
-# Math behind Linear Regression
-
-Welcome to The Elements of Statistical Learning!
-
-This tutorial from the ESL course explains the mathematics behind simple linear regression, least squares, and gradient descent. The course loosely follows the book *An Introduction to Statistical Learning with Applications in R*[^linear-source].
-
-[^linear-source]: James, Gareth, Daniela Witten, Trevor Hastie, and Robert Tibshirani. 2021. *An Introduction to Statistical Learning: With Applications in R*. 2nd ed. New York: Springer (<https://www.statlearning.com/>).
-
-The following changelog records document versions and updates.
-
-| Author | Last Edit | Type | Description |
-|:-----------------|:-----------------|:-----------------|:-----------------|
-| Jan Sliacky | 12-10-2026 | Document creation | Created for English study programme Artificial Intelligence\@FIIT STU |
+# Linear Regression
 
 ## Learning Objectives
 

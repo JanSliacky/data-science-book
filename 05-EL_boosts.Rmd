@@ -23,7 +23,7 @@ set.seed(2026)
 
 # Ensemble Learning: AdaBoost and XGBoost
 
-This tutorial continues from decision trees and random forests to **boosting**. Unlike bagging, which fits trees independently and then averages them, boosting fits learners sequentially. Each new learner is chosen to improve weaknesses of the ensemble built so far.
+## Learning objectives
 
 We study two important methods:
 

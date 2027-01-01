@@ -23,18 +23,6 @@ set.seed(2026)
 
 # Ensemble Learning: Decision Trees and Random Forests
 
-Welcome to this lecture and practical session on ensemble learning.
-
-This tutorial introduces decision trees, their role as the building blocks of tree ensembles and then develops the main ideas behind bagging and random forests. The lecture combines theory, worked examples, student tasks, and suggested solutions. The practical work uses the Cleveland heart disease data supplied with the course materials.[^trees-1]
-
-[^trees-1]: Janosi, A., Steinbrunn, W., Pfisterer, M., and Detrano, R. (1988). *Heart Disease*. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>.
-
-The following changelog records document versions and updates.
-
-| Author | Last Edit | Document Changes | Details |
-|:---|:---|:---|:---|
-| Jan Sliacky | 15-11-2026 | Third version | Lecture and exercises for the English AI study programme |
-
 ## Motivation
 
 A single model can make a confident mistake. Ensemble learning reduces this risk by combining several models so that their individual errors partly cancel. The central principle is simple:

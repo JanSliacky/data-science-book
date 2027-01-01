@@ -9,19 +9,7 @@ output:
     toc_depth: 4
 ---
 
-# Math behind Logistic Regression
-
-Welcome to The Elements of Statistical Learning!
-
-This tutorial explains the mathematics behind binary logistic regression, maximum likelihood, cross-entropy, and gradient descent. The course loosely follows the book *An Introduction to Statistical Learning with Applications in R*[^logistic-source].
-
-[^logistic-source]: James, Gareth, Daniela Witten, Trevor Hastie, and Robert Tibshirani. 2021. *An Introduction to Statistical Learning: With Applications in R*. 2nd ed. New York: Springer (<https://www.statlearning.com/>).
-
-The following changelog records document versions and updates.
-
-| Author | Last Edit | Type | Description |
-|:-----------------|:-----------------|:-----------------|:-----------------|
-| Jan Sliacky | 22-10-2026 | Document creation | Created for English study programme Artificial Intelligence\@FIIT STU |
+# Logistic Regression
 
 ## Learning Objectives
 

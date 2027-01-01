@@ -7,7 +7,7 @@ output:
     toc: true
 ---
 
-# The example project workflow
+# Full circle: the example project workflow
 
 ```{r deployment-setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)

@@ -12,6 +12,8 @@ description: "Articles and practical examples about data science."
 Welcome to the Data Science Book. This book collects articles, explanations,
 and practical examples in individual chapters.
 
+You are free to use the knowledge in this book. However, you are not allowed to copy it and use as your own creation. The selling of any part of it is stricly prohibited.
+
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, fig.width = 7, fig.height = 4)
 ```

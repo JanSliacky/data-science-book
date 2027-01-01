@@ -1,4 +1,4 @@
-# Goal of this book {#goal-of-this-book}
+# Introduction {#introduction-to-this-book}
 
 I started to create material for Elements of statistical learning couple of years ago. Last straw was the english programme with TUKE. I decided to collect and enhance all the materials I created together with  mathenatical explanations and hints for intuitive understanding. My aim is to explain the concepts of the data science even to layman with no deep knowledge of mathematics. However, some knowledge of math is needed.
 
