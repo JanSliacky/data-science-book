@@ -1,0 +1,11 @@
+# Visualisation {#visualisation}
+
+A plot can help us explore the relationship between vehicle weight and fuel economy.
+
+```{r weight-and-economy, fig.cap="Vehicle weight and fuel economy in the mtcars dataset."}
+plot(mtcars$wt, mtcars$mpg,
+     xlab = "Weight (1,000 lb)", ylab = "Fuel economy (mpg)",
+     pch = 19, col = "steelblue")
+```
+
+See Chapter \@ref(getting-started) for an introduction to this dataset.

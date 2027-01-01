@@ -1,0 +1,5 @@
+book_filename: data-science-book
+output_dir: _book
+language:
+  ui:
+    chapter_name: 'Chapter '

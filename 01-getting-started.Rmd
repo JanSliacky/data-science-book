@@ -1,0 +1,12 @@
+# Getting started {#getting-started}
+
+This sample chapter demonstrates executable R code and tables.
+Replace it with your own article when you are ready.
+
+## An example dataset
+
+R includes the `mtcars` dataset. Here are its first six rows:
+
+```{r example-table}
+knitr::kable(head(mtcars), caption = "A sample of the mtcars dataset.")
+```

@@ -1,0 +1,8 @@
+bookdown::gitbook:
+  split_by: chapter
+  config:
+    toc:
+      collapse: section
+    edit: https://github.com/JanSliacky/data-science-book/edit/main/%s
+    sharing: null
+    download: false

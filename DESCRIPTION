@@ -1,0 +1,9 @@
+Package: datasciencebook
+Title: Data Science Book
+Version: 0.0.1
+Authors@R: person("Jan", "Sliacky", role = c("aut", "cre"))
+Description: Source files and build dependencies for the Data Science Book.
+Imports:
+    bookdown,
+    knitr,
+    rmarkdown

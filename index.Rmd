@@ -1,0 +1,17 @@
+---
+title: "Data Science Book"
+author: "Jan Sliacky"
+site: bookdown::bookdown_site
+documentclass: book
+url: https://JanSliacky.github.io/data-science-book/
+description: "Articles and practical examples about data science."
+---
+
+# Welcome {-}
+
+Welcome to the Data Science Book. This book collects articles, explanations,
+and practical examples in individual chapters.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.width = 7, fig.height = 4)
+```
