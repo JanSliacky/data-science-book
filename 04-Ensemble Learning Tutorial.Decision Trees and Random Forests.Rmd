@@ -1,0 +1,981 @@
+---
+title: "Ensemble Learning: Decision Trees and Random Forests"
+author: "Jan Sliacky"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: yes
+  html_document:
+    toc: yes
+    toc_float: yes
+    highlight: kate
+    toc_depth: 4
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 8,
+  fig.height = 5,
+  fig.align = "center"
+)
+set.seed(2026)
+```
+
+# Ensemble Learning: Decision Trees and Random Forests
+
+Welcome to this lecture and practical session on ensemble learning.
+
+This tutorial introduces decision trees, their role as the building blocks of tree ensembles and then develops the main ideas behind bagging and random forests. The lecture combines theory, worked examples, student tasks, and suggested solutions. The practical work uses the Cleveland heart disease data supplied with the course materials.[^1]
+
+[^1]: Janosi, A., Steinbrunn, W., Pfisterer, M., and Detrano, R. (1988). *Heart Disease*. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>.
+
+The following changelog records document versions and updates.
+
+| Author | Last Edit | Document Changes | Details |
+|:---|:---|:---|:---|
+| Jan Sliacky | 15-11-2026 | Third version | Lecture and exercises for the English AI study programme |
+
+## Motivation
+
+A single model can make a confident mistake. Ensemble learning reduces this risk by combining several models so that their individual errors partly cancel. The central principle is simple:
+
+> A useful ensemble contains models that are individually competent but do not all make the same errors.
+
+Decision trees are especially suitable ensemble members. They can capture nonlinear effects and interactions, require little preprocessing, and are fast to fit. However, a deep tree has high variance: a small change in the training data can produce a very different tree. Bagging and random forests directly address this instability.[^2]
+
+[^2]: Breiman, L. (2001). Random Forests. *Machine Learning*, 45, 5-32. <https://doi.org/10.1023/A:1010933404324>.
+
+By the end of the session, you should be able to:
+
+1.  explain how classification and regression trees partition feature space;
+2.  calculate and interpret Gini impurity, entropy, and variance reduction;
+3.  explain overfitting, cost-complexity pruning, bootstrap samples, and out-of-bag observations;
+4.  distinguish voting, bagging, random forests, boosting, and stacking;
+5.  train and evaluate decision trees and random forests in R;
+6.  compare models using metrics appropriate for imbalanced classification; and
+7.  interpret random-forest error curves and variable importance with suitable caution.
+
+## Tools of the Craft
+
+This tutorial uses a deliberately small collection of established R packages.
+
+| Package        | Purpose in this tutorial                                  |
+|:---------------|:----------------------------------------------------------|
+| `tidyverse`    | Data import, transformation, summaries, and visualization |
+| `rpart`        | Classification and regression trees                       |
+| `rpart.plot`   | Readable tree diagrams                                    |
+| `randomForest` | Breiman-style random forests, OOB error, and importance   |
+| `caret`        | Stratified data splitting and confusion matrices          |
+
+Install packages once from the R console. Do not place installation commands in a reproducible analysis that is knitted repeatedly.
+
+```{r install-packages, eval=FALSE, results='hide'}
+#install.packages(c(
+#  "tidyverse",
+#  "rpart",
+#  "rpart.plot",
+#  "randomForest",
+#  "caret"
+#))
+```
+
+Load the packages required by this document.
+
+```{r load-packages, results='hide'}
+library(tidyverse)
+library(rpart)
+library(rpart.plot)
+library(randomForest)
+library(caret)
+```
+
+## Ensemble: What does it really mean?
+
+Suppose that classifiers $h_1(x), h_2(x), \ldots, h_B(x)$ predict the class of observation $x$. A majority-vote ensemble predicts
+
+$$
+\hat{y}(x) = \operatorname{mode}\{h_1(x), h_2(x), \ldots, h_B(x)\}.
+$$
+
+For regression, averaging replaces voting:
+
+$$
+\hat{f}(x) = \frac{1}{B}\sum_{b=1}^{B}\hat{f}_b(x).
+$$
+
+The notation in the two ensemble formulas is:
+
+| Symbol | Meaning |
+|:---|:---|
+| $x$ | Feature vector describing the observation for which a prediction is required |
+| $B$ | Total number of models in the ensemble |
+| $b$ | Index of one model, from $1$ to $B$ |
+| $h_b(x)$ | Class predicted for $x$ by classifier $b$ |
+| $\operatorname{mode}\{\cdot\}$ | Most frequent class among the individual predictions |
+| $\hat{y}(x)$ | Final class predicted by the classification ensemble |
+| $\hat{f}_b(x)$ | Numeric prediction made for $x$ by regression model $b$ |
+| $\hat{f}(x)$ | Final regression prediction, obtained by averaging all $B$ predictions |
+
+**Averaging is most effective when the component models have low correlation.** If every tree makes the same mistake, adding more trees merely repeats that mistake. Random forests therefore introduce randomness in two places: the observations available to each tree and the features considered at each split.
+
+### Main Ensemble Strategies
+
+| Strategy | How models are fitted | How predictions are combined | Main objective |
+|:---|:---|:---|:---|
+| Voting/averaging | Independently, often using different algorithms | Majority vote or mean | Use complementary models |
+| Bagging | In parallel on bootstrap samples | Majority vote or mean | Reduce variance |
+| Random forest | Bagging plus random feature subsets | Majority vote or mean | Reduce variance and tree correlation |
+| Boosting | Sequentially, focusing on previous errors | Weighted sum or vote | Reduce bias and build a strong learner |
+| Stacking | Base models plus a meta-model | Learned combination | Learn which models to trust |
+
+Bagging is parallel: trees do not need to know about one another. Boosting is sequential: each new learner depends on the current ensemble. Stacking uses out-of-fold predictions from base models as inputs to a second-level model. This tutorial focuses on bagging and random forests because they build directly on decision trees.
+
+### Exercise 1: Wisdom of the Crowd
+
+Assume five independent classifiers each have probability $0.70$ of making a correct binary prediction. A majority vote is correct when at least three classifiers are correct.
+
+1.  Use `dbinom()` to calculate the probability that exactly three classifiers are correct.
+2.  Use `pbinom()` to calculate the probability that the ensemble is correct.
+3.  Compare the ensemble accuracy with the accuracy of one classifier.
+4.  Explain why the independence assumption is important.
+
+#### Suggested solution
+
+```{r exercise-1-solution}
+p_exactly_three <- dbinom(3, size = 5, prob = 0.70)
+p_majority_correct <- 1 - pbinom(2, size = 5, prob = 0.70)
+
+tibble(
+  quantity = c("Exactly three correct", "Majority vote correct", "One classifier correct"),
+  probability = c(p_exactly_three, p_majority_correct, 0.70)
+)
+```
+
+The majority vote is more accurate in this idealized example. Independence matters because highly correlated classifiers tend to be right and wrong together. The effective benefit of voting is therefore smaller when errors are strongly correlated.
+
+## Decision Trees
+
+A decision tree represents recursive partitioning of the feature space. Starting at the **root node**, the algorithm asks a sequence of binary questions. Each answer follows a **branch** to another **decision node** or to a terminal **leaf**. A classification leaf predicts a class or class probability; a regression leaf usually predicts the mean response among training observations in that leaf.[^3]
+
+[^3]: James, G., Witten, D., Hastie, T., Tibshirani, R., and Taylor, J. (2023). *An Introduction to Statistical Learning: With Applications in R* (2nd ed.). Springer. <https://www.statlearning.com/>.
+
+Decision tree can handle classification as well as regression.
+
+![Classification Tree](images/clipboard-1967371301.png)
+
+![Regression Tree](Ensemble-Learning-Tutorial.Decision-Trees-and-Random-Forests_files/figure-html/regression_tree.png)
+
+### Greedy Recursive Partitioning
+
+At each node, a standard tree algorithm:
+
+1.  examines candidate variables and candidate split points;
+2.  calculates the impurity after every candidate split;
+3.  selects the split that produces the largest impurity reduction;
+4.  repeats the procedure separately in each child node; and
+5.  stops when a complexity, tree depth or sample-size condition is reached.
+
+| *This is a greedy algorithm. It chooses the best immediate split rather than searching all possible future trees. The resulting tree can be useful without being the globally optimal tree.*
+
+### How to select the Best Split: Classification Impurity
+
+The best split is the one that results in the highest variance reduction (i.e. the most homogenous child nodes).
+
+### Math behind the Best Split
+
+If node $t$ contains $K$ classes and $p_{kt}$ is the proportion of class $k$ in that node, Gini impurity is
+
+$$
+G(t) = 1 - \sum_{k=1}^{K}p_{kt}^2.
+$$
+
+Entropy is
+
+$$
+H(t) = -\sum_{k=1}^{K}p_{kt}\log_2(p_{kt}),
+$$
+
+The notation in the impurity formulas is:
+
+| Symbol   | Meaning                                                         |
+|:---------|:----------------------------------------------------------------|
+| $t$      | The decision-tree node being evaluated                          |
+| $K$      | Number of possible response classes                             |
+| $k$      | Index of one class, from $1$ to $K$                             |
+| $p_{kt}$ | Proportion of observations in node $t$ that belong to class $k$ |
+| $G(t)$   | Gini impurity of node $t$                                       |
+| $H(t)$   | entropy of node $t$                                             |
+| $\log_2$ | Logarithm to base 2, so entropy is measured in bits             |
+
+where a term with $p_{kt}=0$ is defined as zero. Both measures equal zero in a pure node. For a balanced binary node, Gini impurity is $0.5$ and entropy is $1$.
+
+A candidate split creates left and right child nodes. Its weighted impurity is
+
+$$
+I_{\text{children}} = \frac{n_L}{n}I(L) + \frac{n_R}{n}I(R).
+$$
+
+The tree selects a split with a large impurity decrease,
+
+$$
+\Delta I = I(\text{parent}) - I_{\text{children}}.
+$$
+
+The notation used to evaluate a candidate split is:
+
+| Symbol | Meaning |
+|:---|:---|
+| $n$ | Number of observations in the parent node before the split |
+| $n_L$, $n_R$ | Numbers of observations assigned to the left and right child nodes |
+| $L$, $R$ | Left and right child nodes created by the candidate split |
+| $I(L)$, $I(R)$ | Impurity of the left and right child nodes, calculated using Gini or entropy |
+| $I_{\text{children}}$ | Size-weighted average impurity after the split |
+| $I(\text{parent})$ | Impurity of the parent node before the split |
+| $\Delta I$ | Impurity decrease produced by the split; a larger positive value indicates a better split |
+
+The weights $n_L/n$ and $n_R/n$ are necessary because a large child node should contribute more to the result than a small child node. They sum to one because $n_L+n_R=n$.
+
+Gini and entropy often select similar splits. Gini is the common default in CART[^4] classification trees, while entropy has a direct information-theoretic interpretation.
+
+[^4]: CART = Classification And Regression Trees
+
+### Regression Trees
+
+For a regression leaf $R_m$, the prediction is the mean response
+
+$$
+\hat{c}_m = \frac{1}{|R_m|}\sum_{i:x_i \in R_m}y_i.
+$$
+
+Candidate splits are commonly assessed using residual sum of squares:
+
+$$
+RSS = \sum_m \sum_{i:x_i \in R_m}(y_i - \hat{c}_m)^2.
+$$
+
+The notation in the regression-tree formulas is:
+
+| Symbol | Meaning |
+|:---|:---|
+| $m$ | Index of a terminal region or leaf |
+| $R_m$ | Region of feature space represented by leaf $m$ |
+| $|R_m|$ | Number of training observations in region $R_m$ |
+| $i$ | Index of one training observation |
+| $x_i$ | Feature vector of observation $i$ |
+| $y_i$ | Observed numeric response for observation $i$ |
+| $x_i \in R_m$ | Observation $i$ falls into the region represented by leaf $m$ |
+| $\hat{c}_m$ | Mean response and resulting prediction in leaf $m$ |
+| $RSS$ | Residual sum of squares across all leaves and observations |
+| $\sum_{i:x_i\in R_m}$ | Add over all observations that fall in leaf $m$ |
+| $\sum_m$ | Then add the results across all leaves |
+
+The best split gives the largest reduction in RSS. A regression tree therefore creates a piecewise-constant prediction surface.
+
+### Exercise 2: Choose a Split by Hand
+
+A parent node contains 10 observations: 6 with disease and 4 without disease. A candidate split produces:
+
+| Node        | Disease | Healthy |
+|:------------|--------:|--------:|
+| Left child  |       5 |       1 |
+| Right child |       1 |       3 |
+
+1.  Calculate the Gini impurity of the parent.
+2.  Calculate the Gini impurity of each child.
+3.  Calculate the weighted child impurity and the Gini decrease.
+4.  Is the split useful? Explain your answer.
+
+```{r exercise-2-solution, include=TRUE}
+## Suggested solution
+
+gini <- function(counts) {
+  probabilities <- counts / sum(counts)
+  1 - sum(probabilities^2)
+}
+
+gini_parent <- gini(c(Disease = 6, Healthy = 4))
+gini_left <- gini(c(Disease = 5, Healthy = 1))
+gini_right <- gini(c(Disease = 1, Healthy = 3))
+
+weighted_children <- (6 / 10) * gini_left + (4 / 10) * gini_right
+gini_decrease <- gini_parent - weighted_children
+
+tibble(
+  parent_gini = gini_parent,
+  left_gini = gini_left,
+  right_gini = gini_right,
+  weighted_child_gini = weighted_children,
+  gini_decrease = gini_decrease
+)
+```
+
+**The split is useful because both child nodes are purer than the parent and the weighted impurity decreases.** When comparing several candidates, the algorithm chooses the candidate with the greatest decrease, subject to its stopping rules.
+
+### Tree Complexity and Pruning
+
+A very deep tree may almost perfectly classify its training data but generalize poorly. Typical controls include:
+
+| Control | Effect |
+|:---|:---|
+| Maximum depth | Limits the number of successive decisions |
+| Minimum split size | Prevents splitting very small nodes |
+| Minimum leaf size | Prevents unreliable terminal predictions |
+| Complexity parameter | Requires a minimum improvement before a split is retained |
+| Post-pruning | Grows a large tree and removes weak branches using validation or cross-validation |
+| Natural cause to stop growing a tree | No more features left to split |
+
+In `rpart`, cost-complexity pruning balances training fit against the number of terminal nodes. We will use the cross-validated error table and the one-standard-error rule to select a simpler tree whose estimated error is within one standard error of the minimum.
+
+### Strengths and Limitations
+
+| Strengths | Limitations |
+|:---|:---|
+| Easy to visualize and explain | High variance and sensitivity to small data changes |
+| Captures nonlinearities and interactions | Greedy search may miss a better tree |
+| Handles numeric and categorical predictors | Axis-aligned, piecewise-constant boundaries can be crude |
+| Does not require feature scaling | Deep trees readily overfit |
+| Fast prediction after fitting | Standard accuracy can hide minority-class failure |
+
+Some tree implementations can route missing observations through surrogate splits. This capability is implementation-specific and should not replace a deliberate missing-data strategy.
+
+## Case Study: Cleveland Heart Disease
+
+The supplied data contain clinical measurements for 303 patients. The original response `hd` ranges from 0 to 4. We convert `0` to `Healthy` and any positive value to `Disease`, producing a binary classification problem.[^5]
+
+[^5]: Janosi, A., Steinbrunn, W., Pfisterer, M., and Detrano, R. (1988). *Heart Disease*. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>.
+
+This is an educational dataset. The fitted models are not medical devices and must not be used for clinical decisions.
+
+| Column | Description |
+|----|----|
+| `age` | Age in years |
+| `sex` | Biological sex: `1` = male, `0` = female |
+| `cp` | Chest-pain type: `1` = typical angina, `2` = atypical angina, `3` = non-anginal pain, `4` = asymptomatic |
+| `trestbps` | Resting blood pressure in mm Hg |
+| `chol` | Serum cholesterol in mg/dL |
+| `fbs` | Fasting blood sugar over 120 mg/dL: `1` = true, `0` = false |
+| `restecg` | Resting ECG result: `0` = normal, `1` = ST-T wave abnormality, `2` = left-ventricular hypertrophy |
+| `thalach` | Maximum heart rate achieved |
+| `exang` | Exercise-induced angina: `1` = yes, `0` = no |
+| `oldpeak` | ST depression caused by exercise relative to rest |
+| `slope` | Slope of peak-exercise ST segment: `1` = upsloping, `2` = flat, `3` = downsloping |
+| `ca` | Number of major vessels (0-3) colored by fluoroscopy |
+| `thal` | Thalassemia test: `3` = normal, `6` = fixed defect, `7` = reversible defect |
+| **`hd`** | **Heart-disease diagnosis: `0` = no disease; `1` = disease** |
+
+### Load and Prepare the Data
+
+The file path is relative to this `.Rmd` file, so the analysis does not depend on a lecturer's personal working directory.
+
+```{r load-data}
+heart_raw <- read_csv(
+  "data/processed.cleveland.data.csv",
+  na = "?",
+  show_col_types = FALSE
+)
+
+glimpse(heart_raw)
+```
+
+Convert coded categorical variables to factors and define `Disease` as the positive class. For this first version of the exercise, we remove the small number of incomplete rows. In a larger project, imputation must be estimated using training data only and then applied unchanged to validation and test data.
+
+```{r prepare-data}
+heart <- heart_raw %>%
+  mutate(
+    sex = factor(sex, levels = c(0, 1), labels = c("Female", "Male")),
+    cp = factor(cp),
+    fbs = factor(fbs),
+    restecg = factor(restecg),
+    exang = factor(exang),
+    slope = factor(slope),
+    ca = factor(ca),
+    thal = factor(thal),
+    hd = factor(
+      if_else(hd == 0, "Healthy", "Disease"),
+      levels = c("Disease", "Healthy")
+    )
+  ) %>%
+  drop_na()
+
+heart %>%
+  count(hd) %>%
+  mutate(proportion = n / sum(n))
+```
+
+### Training and Test Sets
+
+The test set must remain untouched until final evaluation. Repeatedly selecting a model based on test performance turns the test set into training information and creates an optimistic estimate. `createDataPartition()` performs a stratified split, preserving the approximate class ratio.
+
+```{r split-data}
+set.seed(2026)
+training_rows <- createDataPartition(heart$hd, p = 0.75, list = FALSE)
+
+heart_train <- heart[training_rows, ]
+heart_test <- heart[-training_rows, ]
+
+bind_rows(
+  count(heart_train, hd) %>% mutate(sample = "Training"),
+  count(heart_test, hd) %>% mutate(sample = "Test")
+) %>%
+  group_by(sample) %>%
+  mutate(proportion = n / sum(n)) %>%
+  ungroup()
+```
+
+### Fit and Prune a Classification Tree
+
+We first grow a relatively large tree by setting `cp = 0`. Internal cross-validation estimates prediction error for subtrees of different sizes.
+
+```{r fit-tree}
+set.seed(2026)
+tree_large <- rpart(
+  hd ~ .,
+  data = heart_train,
+  method = "class",
+  parms = list(split = "gini"),
+  control = rpart.control(cp = 0, minsplit = 10, xval = 10)
+)
+
+printcp(tree_large)
+# plotting the tree
+rpart.plot(tree_large, type = 1, extra = 104)
+```
+
+The following code applies the one-standard-error rule[^6]. Among trees whose estimated error is no more than one standard error above the minimum, it chooses the largest `CP`, which corresponds to the simplest acceptable subtree.
+
+[^6]: The **one-standard-error rule** chooses the **smallest tree whose cross-validation error is within one standard error of the lowest cross-validation error**.
+
+```{r prune-tree}
+cp_table <- tree_large$cptable
+minimum_error_row <- which.min(cp_table[, "xerror"])
+one_se_limit <- cp_table[minimum_error_row, "xerror"] +
+  cp_table[minimum_error_row, "xstd"]
+
+selected_cp <- max(cp_table[cp_table[, "xerror"] <= one_se_limit, "CP"])
+tree_pruned <- prune(tree_large, cp = selected_cp)
+
+selected_cp
+rpart.plot(
+  tree_pruned,
+  type = 2,
+  extra = 104,
+  fallen.leaves = TRUE,
+  box.palette = "RdYlGn",
+  shadow.col = "gray"
+)
+```
+
+### Exercise 3: Read the Tree
+
+Using the plotted tree:
+
+1.  Write the complete decision rule for one terminal leaf.
+2.  Identify the predicted class and estimated class probabilities in that leaf.
+3.  Explain why the first split should not automatically be called a causal effect.
+4.  Compare `nrow(tree_large$frame)` and `nrow(tree_pruned$frame)`. How much structure did pruning remove?
+
+#### Suggested solution
+
+```{r exercise-3-solution}
+tibble(
+  model = c("Large tree", "Pruned tree"),
+  nodes = c(nrow(tree_large$frame), nrow(tree_pruned$frame)),
+  terminal_nodes = c(
+    sum(tree_large$frame$var == "<leaf>"),
+    sum(tree_pruned$frame$var == "<leaf>")
+  )
+)
+```
+
+A complete leaf rule is the conjunction of all conditions along one root-to-leaf path. The values shown in the leaf summarize training observations that reached it. A split is predictive, not necessarily causal: correlated variables, selection effects, confounding, and the greedy search can all influence which variable appears first.
+
+## Random Forest
+
+### Terminology Alert
+
+**Ensemble learning** is a **machine learning technique** where multiple models (often called "weak learners") are combined to improve accuracy and robustness. Instead of relying on a single model, ensemble methods **aggregate predictions** to reduce errors and increase generalization. Bagging and Boosting are types of Ensemble learning
+
+**Bagging** is an ensemble learning technique that improves model stability and accuracy by **training multiple models on random subsets** of the dataset and averaging their predictions. It reduces **variance** and helps prevent **overfitting**.
+
+**Bootstrapping** is a **resampling technique** used to estimate statistics (e.g., mean, variance) or improve model performance. It involves **randomly sampling data with replacement** to create multiple datasets.
+
+The **Out-of-Bag (OOB) samples** refers to the data points **not selected** in a bootstrap sample when training models using **bagging** (Bootstrap Aggregating). These samples act like a **validation set** to evaluate model performance without using a separate test set. Since sampling is **with replacement**, some data points **are not selected** (\~37% of the dataset).
+
+**Boosting** is a machine learning technique used to improve the accuracy of a model by combining the predictions of multiple weaker models to create a stronger one. The goal is to convert weak learners (models that perform slightly better than random guessing) into a strong learner that makes better predictions. Popular boosting methods: AdaBoost, Gradient Boosting. Advanced tools: XGBoost, LightGBM, CatBoost. 
+
+### Bootstrapping
+
+![Bootstrapping: Sampling with Replacement. Typically, the number of samples equals the size of the original dataset, but each sample may contain duplicates or lack some original data points. Each new sample is generated randomly, ensuring that each data point in the dataset has an equal probability of being included in any bootstrap sample. Each new sample is generated randomly, ensuring that each data point in the dataset has an equal probability of being included in any bootstrap sample.](Ensemble-Learning-Tutorial.Decision-Trees-and-Random-Forests_files/figure-html/bootstrapping.png)
+
+![At each node of the decision tree, instead of considering all features (as in standard decision trees), the algorithm randomly selects a subset of features. This adds additional randomness and helps decorrelate the trees, making the final model more generalizable. Each tree in the forest is grown to the maximum extent without pruning. The goal is to let each tree overfit its particular bootstrap sample.](Ensemble-Learning-Tutorial.Decision-Trees-and-Random-Forests_files/figure-html/random_feature_selection.jpeg)
+
+### Math behind bootstrapping
+
+A bootstrap sample of size $n$ is drawn from the training data **with replacement**. Some observations appear several times, while others do not appear at all. For one observation, the probability of not being selected in any of the $n$ draws is
+
+$$
+\left(1 - \frac{1}{n}\right)^n \approx e^{-1} \approx 0.368.
+$$
+
+Here, $n$ is both the number of observations in the training set and the number of draws used to construct one standard bootstrap sample. For any fixed observation, $1/n$ is its probability of being selected on one draw, while $1-1/n$ is its probability of not being selected. The exponent $n$ represents missing that observation on all $n$ independent draws. The constant $e$ is the base of the natural logarithm, and the expression approaches $e^{-1}$ as $n$ becomes large.
+
+Thus, approximately 63.2% of distinct training observations appear in a bootstrap sample and 36.8% are **out-of-bag** (OOB) for that tree. Bagging fits a high-variance learner to each bootstrap sample and aggregates predictions.
+
+### Exercise 4: Simulate Bootstrap Sampling
+
+Draw 1,000 bootstrap samples, each of size `nrow(heart_train)`. Estimate the average proportion of unique observations and the average OOB proportion. Compare the simulation with 0.632 and 0.368.
+
+#### Suggested solution
+
+```{r exercise-4-solution, include=TRUE}
+set.seed(2026)
+n <- nrow(heart_train)
+
+bootstrap_summary <- replicate(1000, {
+  selected <- sample(seq_len(n), size = n, replace = TRUE)
+  unique_proportion <- length(unique(selected)) / n
+  c(
+    unique = unique_proportion,
+    oob = 1 - unique_proportion
+  )
+})
+
+rowMeans(bootstrap_summary)
+```
+
+The finite-sample result should be close to the theoretical limits. OOB observations can evaluate a tree that did not train on them. Combining each training observation's OOB predictions across many trees gives the random forest's OOB error estimate.
+
+### Build a Small Bagged Ensemble by Hand
+
+The following code demonstrates the mechanism directly. Every tree receives a bootstrap sample. Because `rpart` considers all predictors at each split, this is bagging rather than a random forest.
+
+```{r manual-bagging}
+set.seed(2026)
+number_of_trees <- 50
+
+bagged_trees <- replicate(number_of_trees, {
+  bootstrap_rows <- sample(
+    seq_len(nrow(heart_train)),
+    size = nrow(heart_train),
+    replace = TRUE
+  )
+
+  rpart(
+    hd ~ .,
+    data = heart_train[bootstrap_rows, ],
+    method = "class",
+    control = rpart.control(cp = 0.01, minsplit = 10)
+  )
+}, simplify = FALSE)
+
+bagged_votes <- vapply(
+  bagged_trees,
+  function(model) as.character(predict(model, heart_test, type = "class")),
+  character(nrow(heart_test))
+)
+
+bagged_prediction <- apply(bagged_votes, 1, function(votes) {
+  names(which.max(table(votes)))
+}) %>%
+  factor(levels = levels(heart_test$hd))
+
+head(bagged_votes)
+```
+
+### Exercise 5: Measure Ensemble Agreement
+
+For each test observation, calculate the proportion of trees voting for `Disease`. Find the five observations closest to a 50-50 vote. Why might these observations deserve additional attention?
+
+#### Suggested solution
+
+```{r exercise-5-solution, include=TRUE}
+disease_vote_share <- rowMeans(bagged_votes == "Disease")
+
+vote_diagnostics <- heart_test %>%
+  mutate(
+    truth = hd,
+    disease_vote_share = disease_vote_share,
+    distance_from_tie = abs(disease_vote_share - 0.5)
+  ) %>%
+  arrange(distance_from_tie) %>%
+  select(truth, disease_vote_share, distance_from_tie, everything())
+
+slice_head(vote_diagnostics, n = 5)
+```
+
+Votes close to 0.5 indicate ensemble disagreement. They may be near a decision boundary, unusual, noisy, or insufficiently represented in the training data. Vote proportions are useful diagnostics, but they are not guaranteed to be calibrated probabilities.
+
+## Random Forests
+
+Bagged trees can remain strongly correlated because the same dominant predictor may be selected near the top of most trees. A random forest adds **random feature selection**: at each split, only `mtry` randomly selected predictors are eligible. This restriction may weaken an individual tree, but it decorrelates the trees and can improve the aggregate.[^7]
+
+[^7]: Breiman, L. (2001). Random Forests. *Machine Learning*, 45, 5-32. <https://doi.org/10.1023/A:1010933404324>.
+
+The algorithm is:
+
+1.  draw a bootstrap sample from the training data;
+2.  grow a deep, unpruned tree;
+3.  at each node, randomly select `mtry` candidate predictors;
+4.  choose the best split only among those candidates;
+5.  repeat for many trees; and
+6.  combine predictions by voting or averaging.
+
+### Important Hyperparameters
+
+| Parameter | Meaning | Typical effect |
+|:---|:---|:---|
+| `ntree` | Number of trees | More trees stabilize estimates but require more computation |
+| `mtry` | Candidate predictors per split | Controls tree strength and correlation |
+| `nodesize` | Minimum terminal-node size | Larger values regularize individual trees |
+| `maxnodes` | Maximum terminal nodes | Limits tree complexity |
+| `replace` | Sample with replacement | `TRUE` gives classical bootstrap sampling |
+| `sampsize` | Observations drawn for each tree | Can alter sampling and class balance |
+| `classwt` | Class weights | Can increase the cost of minority-class errors |
+
+`ntree` is generally not an overfitting control in the same sense as tree depth. Once the error has stabilized, extra trees usually add computation rather than materially changing performance. `mtry` is often the more influential tuning parameter.
+
+### Fit a Random Forest
+
+For classification, a common starting value is $\sqrt{p}$, where $p$ is the number of predictors.
+
+```{r fit-random-forest}
+predictor_count <- ncol(heart_train) - 1
+default_mtry <- floor(sqrt(predictor_count))
+
+set.seed(2026)
+heart_forest <- randomForest(
+  hd ~ .,
+  data = heart_train,
+  ntree = 500,
+  mtry = default_mtry,
+  nodesize = 5,
+  importance = TRUE,
+  keep.forest = TRUE
+)
+
+heart_forest
+```
+
+### Out-of-Bag Error
+
+The OOB estimate uses only trees for which an observation was not selected in the corresponding bootstrap sample. It provides an efficient internal performance estimate without fitting a separate validation set. The held-out test set is still valuable for final, independent evaluation.
+
+```{r plot-oob-error}
+oob_error <- as_tibble(heart_forest$err.rate) %>%
+  mutate(trees = row_number()) %>%
+  pivot_longer(
+    cols = -trees,
+    names_to = "error_type",
+    values_to = "error"
+  )
+
+ggplot(oob_error, aes(x = trees, y = error, color = error_type)) +
+  geom_line(linewidth = 0.7) +
+  labs(
+    title = "Random forest out-of-bag error",
+    x = "Number of trees",
+    y = "OOB error",
+    color = "Error type"
+  ) +
+  theme_minimal()
+```
+
+### Exercise 6: Tune `mtry` with OOB Error
+
+Fit forests for all possible values of `mtry` from 1 to the number of predictors. Use 300 trees per candidate, record the final OOB error, and select the best value. Why should the test set not be used for this choice?
+
+#### Suggested solution
+
+```{r exercise-6-solution, cache=TRUE, include=TRUE}
+set.seed(2026)
+mtry_results <- map_dfr(seq_len(predictor_count), function(candidate_mtry) {
+  candidate_forest <- randomForest(
+    hd ~ .,
+    data = heart_train,
+    ntree = 300,
+    mtry = candidate_mtry,
+    nodesize = 5
+  )
+
+  tibble(
+    mtry = candidate_mtry,
+    oob_error = tail(candidate_forest$err.rate[, "OOB"], 1)
+  )
+})
+
+best_mtry <- mtry_results %>%
+  slice_min(oob_error, n = 1, with_ties = FALSE) %>%
+  pull(mtry)
+
+ggplot(mtry_results, aes(x = mtry, y = oob_error)) +
+  geom_line() +
+  geom_point() +
+  geom_vline(xintercept = best_mtry, linetype = "dashed", color = "firebrick") +
+  scale_x_continuous(breaks = seq_len(predictor_count)) +
+  labs(
+    title = "Tuning mtry using out-of-bag error",
+    x = "Predictors considered at each split (mtry)",
+    y = "Final OOB error"
+  ) +
+  theme_minimal()
+
+best_mtry
+```
+
+Using the test set to select `mtry` would leak test information into model development. The resulting test score would no longer represent performance on genuinely unseen data.
+
+Refit the selected specification on the training set only.
+
+```{r refit-random-forest, include=TRUE}
+set.seed(2026)
+heart_forest_tuned <- randomForest(
+  hd ~ .,
+  data = heart_train,
+  ntree = 700,
+  mtry = best_mtry,
+  nodesize = 5,
+  importance = TRUE,
+  proximity = TRUE
+)
+```
+
+## Model Evaluation
+
+Accuracy alone is insufficient when classes are imbalanced. If 90% of observations belong to one class, always predicting that class gives 90% accuracy and zero sensitivity for the minority class.
+
+For `Disease` as the positive class:
+
+| Metric | Question answered |
+|:---|:---|
+| Sensitivity/recall | Of all disease cases, how many did the model identify? |
+| Specificity | Of all healthy cases, how many did the model identify? |
+| Precision | Of all predicted disease cases, how many were disease cases? |
+| Balanced accuracy | What is the mean of sensitivity and specificity? |
+| Kappa | How much agreement remains after accounting for chance agreement? |
+
+The following helper extracts the same metrics for every model.
+
+```{r metric-helper}
+classification_metrics <- function(truth, estimate, model_name) {
+  cm <- confusionMatrix(
+    data = estimate,
+    reference = truth,
+    positive = "Disease"
+  )
+
+  tibble(
+    model = model_name,
+    accuracy = unname(cm$overall["Accuracy"]),
+    kappa = unname(cm$overall["Kappa"]),
+    sensitivity = unname(cm$byClass["Sensitivity"]),
+    specificity = unname(cm$byClass["Specificity"]),
+    precision = unname(cm$byClass["Pos Pred Value"]),
+    balanced_accuracy = unname(cm$byClass["Balanced Accuracy"])
+  )
+}
+```
+
+Create test predictions exactly once for the final comparison.
+
+```{r final-predictions}
+tree_prediction <- predict(tree_pruned, heart_test, type = "class")
+forest_prediction <- predict(heart_forest_tuned, heart_test, type = "class")
+
+model_comparison <- bind_rows(
+  classification_metrics(heart_test$hd, tree_prediction, "Pruned tree"),
+  classification_metrics(heart_test$hd, bagged_prediction, "Manual bagging"),
+  classification_metrics(heart_test$hd, forest_prediction, "Random forest")
+) %>%
+  arrange(desc(balanced_accuracy))
+
+model_comparison
+```
+
+Inspect the random forest confusion matrix as well as its summary metrics.
+
+```{r forest-confusion-matrix}
+confusionMatrix(
+  data = forest_prediction,
+  reference = heart_test$hd,
+  positive = "Disease"
+)
+```
+
+### Exercise 7: Compare the Models
+
+1.  Which model has the highest balanced accuracy?
+2.  Does the same model also have the highest sensitivity and specificity?
+3.  Describe the practical difference between a false negative and a false positive in this example.
+4.  If missing a disease case were substantially more costly, which metric would you prioritize?
+5.  Why is one train/test split insufficient for a strong scientific conclusion?
+
+#### Suggested solution
+
+```{r exercise-7-solution, include=TRUE}
+model_comparison %>%
+  pivot_longer(
+    cols = -model,
+    names_to = "metric",
+    values_to = "value"
+  ) %>%
+  ggplot(aes(x = metric, y = value, fill = model)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.7) +
+  coord_cartesian(ylim = c(0, 1)) +
+  labs(
+    title = "Test-set performance by metric",
+    x = NULL,
+    y = "Metric value",
+    fill = "Model"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 35, hjust = 1))
+```
+
+The numerical winner depends on the realized split and random seeds, so the table is the answer rather than a fixed model name. A false negative labels a patient with disease as healthy; a false positive labels a healthy patient as having disease. If false negatives are more costly, sensitivity deserves priority, while precision and specificity still describe the trade-off. Repeated cross-validation would provide a more stable comparison than one split.
+
+## Interpreting a Random Forest
+
+An ensemble of hundreds of trees is less transparent than one tree. Global variable importance can summarize which predictors contributed most, but it does not establish causality and can be affected by predictor scale, category count, correlation, and the chosen importance definition.
+
+Permutation importance measures how much predictive accuracy deteriorates after a variable is permuted. A large decrease suggests that the fitted forest relied on that variable.
+
+```{r variable-importance}
+permutation_importance <- importance(heart_forest_tuned, type = 1) %>%
+  as.data.frame() %>%
+  rownames_to_column("predictor") %>%
+  as_tibble() %>%
+  rename(mean_decrease_accuracy = MeanDecreaseAccuracy) %>%
+  arrange(desc(mean_decrease_accuracy))
+
+ggplot(
+  slice_head(permutation_importance, n = 10),
+  aes(x = reorder(predictor, mean_decrease_accuracy), y = mean_decrease_accuracy)
+) +
+  geom_col(fill = "#2C5F2D") +
+  coord_flip() +
+  labs(
+    title = "Top random-forest predictors",
+    x = NULL,
+    y = "Mean decrease in accuracy"
+  ) +
+  theme_minimal()
+```
+
+### Exercise 8: Responsible Interpretation
+
+Choose the three highest-ranked predictors and answer:
+
+1.  Does importance reveal the direction of each predictor's relationship with the response?
+2.  Can importance establish that changing the predictor would change the clinical outcome?
+3.  What can happen when two predictors carry similar information?
+4.  Suggest one additional diagnostic that would help explain the fitted relationship.
+
+#### Suggested solution
+
+```{r exercise-8-solution, include=TRUE}
+slice_head(permutation_importance, n = 3)
+```
+
+Importance gives neither effect direction nor causality. Correlated predictors can share or substitute for one another's importance, making an individual rank unstable. Partial-dependence plots, accumulated local effects, case-level explanations, subgroup error analysis, and repeated-resampling stability checks can provide complementary evidence. Their interpretation must still distinguish predictive association from causal effect.
+
+## Class Imbalance
+
+Decision trees and random forests do not require equal class sizes, but strong imbalance can produce high overall accuracy and poor minority-class recall. Available responses include:
+
+| Approach | Examples | Important caution |
+|:---|:---|:---|
+| Better metrics | Sensitivity, specificity, precision-recall, balanced accuracy | Choose metrics before inspecting final test results |
+| Cost-sensitive learning | `classwt` in `randomForest()` | Weights encode consequences and should be justified |
+| Resampling | Under-sampling, over-sampling, SMOTE | Apply within training resamples, never before splitting |
+| Threshold selection | Change the probability cutoff | Tune on validation or resampling predictions |
+| Balanced random forest | Draw similar class counts for each tree | May alter probability calibration |
+
+### Challenge Exercise: Cost-Sensitive Forest
+
+Fit a second random forest with a larger weight for the `Disease` class. Compare sensitivity, specificity, and balanced accuracy with the unweighted forest. Do not claim that the weighted model is better unless you define the relative cost of the two error types.
+
+#### Suggested solution
+
+```{r challenge-solution, include=TRUE}
+set.seed(2026)
+weighted_forest <- randomForest(
+  hd ~ .,
+  data = heart_train,
+  ntree = 700,
+  mtry = best_mtry,
+  nodesize = 5,
+  classwt = c(Disease = 2, Healthy = 1)
+)
+
+weighted_prediction <- predict(weighted_forest, heart_test, type = "class")
+
+bind_rows(
+  classification_metrics(
+    heart_test$hd,
+    forest_prediction,
+    "Unweighted random forest"
+  ),
+  classification_metrics(
+    heart_test$hd,
+    weighted_prediction,
+    "Disease weight = 2"
+  )
+)
+```
+
+The class weight is not a universally correct setting. It is an experimental choice that should reflect the problem's costs and be tuned without using the final test set.
+
+## Decision Tree or Random Forest?
+
+| Consideration | Decision tree | Random forest |
+|:---|:---|:---|
+| Interpretation | Direct rules and visualization | Requires summary tools |
+| Predictive stability | Often low | Usually higher |
+| Variance | High for deep trees | Reduced by aggregation |
+| Computation | Low | Higher, but parallelizable |
+| Hyperparameters | Tree size and pruning | Number of trees, `mtry`, node size, sampling |
+| Best use | Communication, simple rules, baseline model | Strong tabular-data baseline and robust prediction |
+
+Use a single tree when transparent decision rules are the dominant requirement and the loss in predictive performance is acceptable. Use a random forest when predictive stability and nonlinear performance matter more than having one compact set of rules.
+
+## Common Pitfalls
+
+1.  **Preprocessing before the split.** Imputation, resampling, and learned transformations can leak test information.
+2.  **Reporting training accuracy.** Deep trees can memorize training data.
+3.  **Tuning on the test set.** The final test set is for final evaluation, not repeated model selection.
+4.  **Using accuracy alone.** Always inspect class-specific performance when classes or costs are unequal.
+5.  **Treating importance as causality.** Random-forest importance describes the fitted predictor, not an intervention.
+6.  **Assuming more trees fix every problem.** More trees reduce Monte Carlo variation; they do not repair poor data, leakage, bias, or unsuitable features.
+
+## Summary
+
+Decision trees recursively partition feature space into regions with relatively homogeneous outcomes. Their flexibility and readability make them useful, but deep trees are unstable and prone to overfitting. Pruning controls complexity, while honest resampling separates model development from final evaluation.
+
+Bagging fits trees to bootstrap samples and aggregates their predictions to reduce variance. Approximately 36.8% of training observations are out-of-bag for any one bootstrap tree, enabling efficient internal error estimation. Random forests improve bagging by considering a random subset of predictors at each split, which decorrelates the trees. Their key practical controls are the number of trees, the number of candidate variables per split, node size, and the sampling or class-weight strategy.
+
+Model quality must be judged with metrics that reflect the application. Accuracy, sensitivity, specificity, precision, balanced accuracy, OOB error, and confusion matrices answer different questions. Interpretation tools such as variable importance are valuable diagnostics, but they describe predictive behavior rather than causal effects.
+
+## Recommendation
+
+**Use DT When:**
+
+- You need interpretability (e.g., medical diagnosis).
+
+- The dataset is small and not too complex.
+
+- Fast predictions are required.
+
+**Use RF When:**
+
+- You need higher accuracy & robustness.
+
+- The dataset is large and complex.
+
+- You want to reduce overfitting.
+
+- You need a more generalized model that performs well on new data.
+
+## Footnotes

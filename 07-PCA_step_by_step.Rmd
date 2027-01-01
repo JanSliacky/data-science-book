@@ -1,0 +1,694 @@
+---
+title: "PCA step by step: a complete 5 × 4 example"
+subtitle: "Standardization, covariance, LU factorization, eigenvalues, and principal components"
+output:
+  pdf_document:
+    toc: no
+  html_document:
+    toc: yes
+    toc_float: yes
+    highlight: kate
+    toc_depth: 4
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, digits = 6)
+options(digits = 6)
+```
+
+PCA (**principal component analysis**) replaces the original variables with new variables called **principal components**. These components summarize patterns in the data.
+
+- **PC1** captures the greatest possible variation.
+- **PC2** captures the greatest remaining variation, perpendicular to PC1.
+- The remaining components follow the same rule.
+
+Keeping only the first few components gives a smaller representation of the data while preserving much of its variation.
+
+This example includes standardization, covariance, the determinant using LU factorization, eigenvalues, eigenvectors, component ordering, and the transformed data. Calculations use unrounded values; displayed numbers are rounded. R code reproduces the calculations using base R; knitting this document also requires the `rmarkdown` and `knitr` packages.
+
+## 1. Start with a 5 × 4 data matrix
+
+Suppose we measured four variables on five objects:
+
+$$
+X=\begin{bmatrix}
+12&21&31&42\\
+8&19&31&42\\
+11&22&29&40\\
+9&18&29&40\\
+10&20&30&36
+\end{bmatrix}.
+$$
+
+Rows represent objects or observations. Columns represent variables or features.
+
+| Symbol   | Meaning                      | In this example    |
+|----------|------------------------------|--------------------|
+| $X$      | Original data matrix         | 5 rows × 4 columns |
+| $n$      | Number of observations       | $5$                |
+| $p$      | Number of variables          | $4$                |
+| $x_{ij}$ | Value in row $i$, column $j$ | $x_{12}=21$        |
+| $i$      | Observation index            | $1,\ldots,5$       |
+| $j$      | Variable index               | $1,\ldots,4$       |
+
+Here, we can obtain four principal components. Reducing dimensions means retaining fewer than four.
+
+```{r original-data}
+X <- matrix(c(
+  12, 21, 31, 42,
+   8, 19, 31, 42,
+  11, 22, 29, 40,
+   9, 18, 29, 40,
+  10, 20, 30, 36
+), nrow = 5, byrow = TRUE)
+colnames(X) <- paste0("Variable", 1:4)
+rownames(X) <- paste0("Observation", 1:5)
+n <- nrow(X)
+p <- ncol(X)
+X
+```
+
+## 2. Center each column
+
+First, calculate the mean of each variable:
+
+$$
+\mu_j=\frac{1}{n}\sum_{i=1}^{n}x_{ij}.
+$$
+
+Here, $\sum$ means “add all the indicated values.” For the first column:
+
+$$
+\mu_1=\frac{12+8+11+9+10}{5}=10.
+$$
+
+The four column means are:
+
+$$
+\boldsymbol{\mu}=[10,\;20,\;30,\;40].
+$$
+
+Subtract each column's mean from every value in that column:
+
+$$
+c_{ij}=x_{ij}-\mu_j.
+$$
+
+This produces the centered matrix:
+
+$$
+C=\begin{bmatrix}
+2&1&1&2\\
+-2&-1&1&2\\
+1&2&-1&0\\
+-1&-2&-1&0\\
+0&0&0&-4
+\end{bmatrix}.
+$$
+
+Every column now has mean zero.
+
+**Why center?** PCA should describe how observations vary around their average. Centering moves that average to the origin.
+
+```{r centering}
+mu <- colMeans(X)
+C <- sweep(X, 2, mu, FUN = "-")
+mu
+C
+colMeans(C)
+```
+
+In R, `sweep(X, 2, mu, "-")` subtracts the corresponding mean from each column. The `2` specifies columns.
+
+## 3. Normalize the data using standardization
+
+“Normalization” can mean several things. Here, we use **standardization**, also called **z-score scaling**:
+
+$$
+z_{ij}=\frac{x_{ij}-\mu_j}{s_j},
+$$
+
+where $s_j$ is the sample standard deviation of column $j$:
+
+$$
+s_j=\sqrt{\frac{\sum_{i=1}^{n}(x_{ij}-\mu_j)^2}{n-1}}.
+$$
+
+Standard deviation measures how spread out a variable is. Dividing by it puts the variables on comparable scales. We use the sample convention, dividing by $n-1=4$, consistently throughout the example.
+
+For column 1:
+
+$$
+s_1=\sqrt{\frac{2^2+(-2)^2+1^2+(-1)^2+0^2}{4}}
+=\sqrt{2.5}\approx1.5811.
+$$
+
+The standard deviations are:
+
+$$
+\boldsymbol{s}=[\sqrt{2.5},\;\sqrt{2.5},\;1,\;\sqrt6]
+\approx[1.5811,\;1.5811,\;1,\;2.4495].
+$$
+
+For example:
+
+$$
+z_{11}=\frac{12-10}{1.5811}\approx1.2649.
+$$
+
+The standardized matrix is:
+
+$$
+Z\approx\begin{bmatrix}
+1.2649&0.6325&1&0.8165\\
+-1.2649&-0.6325&1&0.8165\\
+0.6325&1.2649&-1&0\\
+-0.6325&-1.2649&-1&0\\
+0&0&0&-1.6330
+\end{bmatrix}.
+$$
+
+Each column now has mean $0$, sample variance $1$, and sample standard deviation $1$.
+
+**Is standardization always required?** No. Centering is standard practice; scaling is a choice. Standardize when units or scales differ and you want each variable to start with equal variance. If the original scales are meaningful, perform PCA on $C$ instead.
+
+A constant column has $s_j=0$; remove it before standardization because it contains no variation.
+
+```{r standardization}
+s <- apply(X, 2, sd)
+stopifnot(all(s > 0))
+Z <- sweep(C, 2, s, FUN = "/")
+s
+round(Z, 4)
+colMeans(Z)
+apply(Z, 2, var)
+```
+
+## 4. Calculate the covariance matrix
+
+Covariance describes whether two variables tend to increase and decrease together. For standardized columns $j$ and $k$:
+
+$$
+S_{jk}=\frac{1}{n-1}\sum_{i=1}^{n}z_{ij}z_{ik}.
+$$
+
+Because the columns already have mean zero, no further mean subtraction is needed. In matrix notation:
+
+$$
+\boxed{S=\frac{1}{n-1}Z^TZ}
+$$
+
+- $S$ is the covariance matrix.
+- $Z^T$ is the **transpose** of $Z$: rows and columns are exchanged.
+- $Z^TZ$ computes all pairs of column dot products. A dot product multiplies matching entries and adds the results.
+- $S$ has size $p\times p=4\times4$.
+
+For example:
+
+$$
+S_{12}\approx\frac{
+(1.2649)(0.6325)+(-1.2649)(-0.6325)
++(0.6325)(1.2649)+(-0.6325)(-1.2649)+0
+}{4}\approx0.8.
+$$
+
+Using exact values gives:
+
+$$
+S=\begin{bmatrix}
+1&0.8&0&0\\
+0.8&1&0&0\\
+0&0&1&1/\sqrt6\\
+0&0&1/\sqrt6&1
+\end{bmatrix}
+\approx\begin{bmatrix}
+1&0.8&0&0\\
+0.8&1&0&0\\
+0&0&1&0.4082\\
+0&0&0.4082&1
+\end{bmatrix}.
+$$
+
+How to read it:
+
+- Diagonal entries are individual variances: all are $1$.
+- Variables 1 and 2 have a strong positive relationship: $0.8$.
+- Variables 3 and 4 have a positive relationship: about $0.4082$.
+- Zero entries indicate zero sample covariance between those pairs.
+
+Because we standardized the data, this covariance matrix is also the **correlation matrix of the original variables**.
+
+Total variance is the sum of the diagonal entries:
+
+$$
+1+1+1+1=4.
+$$
+
+```{r covariance}
+S <- crossprod(Z) / (n - 1)
+round(S, 6)
+sum(diag(S))
+```
+
+`crossprod(Z)` computes `t(Z) %*% Z`; `%*%` means matrix multiplication.
+
+## 5. Find eigenvalues through a determinant
+
+PCA directions come from **eigenvectors** of $S$. Each eigenvector has an associated **eigenvalue**:
+
+$$
+S\mathbf v=\lambda\mathbf v.
+$$
+
+- $\mathbf v$ is a vector describing a direction.
+- $\lambda$, pronounced “lambda,” is the variance captured along that direction when $\mathbf v$ has length $1$.
+
+To find eigenvalues by hand, solve:
+
+$$
+\boxed{\det(S-\lambda I)=0}
+$$
+
+where $I$ is the identity matrix:
+
+$$
+I=\begin{bmatrix}
+1&0&0&0\\
+0&1&0&0\\
+0&0&1&0\\
+0&0&0&1
+\end{bmatrix}.
+$$
+
+The determinant is a number calculated from a square matrix. A determinant of zero tells us that the matrix has lost an independent direction. That is exactly what happens to $S-\lambda I$ at an eigenvalue.
+
+### Calculate this determinant using LU factorization
+
+**LU factorization** writes a matrix as:
+
+$$
+A=LU,
+$$
+
+where $L$ is lower triangular and $U$ is upper triangular. “Triangular” means that all entries on one side of the diagonal are zero.
+
+For a triangular matrix, its determinant is the product of its diagonal entries.
+
+To simplify the writing, define:
+
+$$
+a=1-\lambda,\qquad r=\frac1{\sqrt6}.
+$$
+
+Then:
+
+\
+$$
+A=S-\lambda I=\begin{bmatrix}
+a&0.8&0&0\\
+0.8&a&0&0\\
+0&0&a&r\\
+0&0&r&a
+\end{bmatrix}.
+$$
+
+Assuming $a\ne0$, eliminate the entries below the diagonal:
+
+1.  Subtract $\frac{0.8}{a}$ times row 1 from row 2.
+2.  Subtract $\frac{r}{a}$ times row 3 from row 4.
+
+The elimination multipliers go into $L$:
+
+$$
+L=\begin{bmatrix}
+1&0&0&0\\
+0.8/a&1&0&0\\
+0&0&1&0\\
+0&0&r/a&1
+\end{bmatrix},
+$$
+
+and the resulting matrix is $U$:
+
+$$
+U=\begin{bmatrix}
+a&0.8&0&0\\
+0&a-0.64/a&0&0\\
+0&0&a&r\\
+0&0&0&a-r^2/a
+\end{bmatrix}.
+$$
+
+Because every diagonal entry of $L$ is $1$, $\det(L)=1$. Therefore:
+
+$$
+\begin{aligned}
+\det(S-\lambda I)
+&=\det(L)\det(U)\\
+&=a\left(a-\frac{0.64}{a}\right)
+a\left(a-\frac{r^2}{a}\right)\\
+&=(a^2-0.64)(a^2-r^2).
+\end{aligned}
+$$
+
+Substitute $a=1-\lambda$ and $r^2=1/6$:
+
+$$
+\boxed{\det(S-\lambda I)=
+\left((1-\lambda)^2-0.64\right)
+\left((1-\lambda)^2-\frac16\right)}
+$$
+
+Set this equal to zero. A product is zero when at least one factor is zero:
+
+$$
+(1-\lambda)^2=0.64
+\quad\text{or}\quad
+(1-\lambda)^2=\frac16.
+$$
+
+The eigenvalues are:
+
+$$
+\lambda=1\pm0.8,\qquad
+\lambda=1\pm\frac1{\sqrt6}.
+$$
+
+Numerically:
+
+$$
+\boxed{1.8,\quad0.2,\quad1.408248,\quad0.591752}
+$$
+
+**Two practical details:**
+
+- The displayed LU formula divides by $a$, so it cannot be used directly at $\lambda=1$. The simplified polynomial remains valid there. General LU algorithms handle zero pivots using row exchanges; each exchange reverses the determinant's sign.
+- Calculating $\det(S)$ alone does not find the PCs. We need the roots of $\det(S-\lambda I)$. Software usually uses a symmetric eigensolver or singular value decomposition rather than explicitly solving this polynomial.
+
+As an additional check, the determinant of $S$ itself is:
+
+$$
+\det(S)=(1-0.64)\left(1-\frac16\right)=0.3.
+$$
+
+The following code implements the specific LU factors derived above, rather than a general-purpose LU routine:
+
+```{r lu-factorization}
+example_lu <- function(lambda) {
+  a <- 1 - lambda
+  r <- 1 / sqrt(6)
+  if (abs(a) < 1e-12) {
+    stop("This specific LU formula requires lambda different from 1.")
+  }
+  L <- diag(4)
+  L[2, 1] <- 0.8 / a
+  L[4, 3] <- r / a
+  U <- matrix(0, 4, 4)
+  diag(U) <- c(a, a - 0.64 / a, a, a - r^2 / a)
+  U[1, 2] <- 0.8
+  U[3, 4] <- r
+  list(L = L, U = U, determinant = prod(diag(U)))
+}
+
+# lambda = 0 gives the factorization and determinant of S itself.
+lu0 <- example_lu(0)
+lu0$L
+lu0$U
+lu0$determinant
+stopifnot(isTRUE(all.equal(unname(S), lu0$L %*% lu0$U)))
+
+characteristic <- function(lambda) {
+  ((1 - lambda)^2 - 0.64) * ((1 - lambda)^2 - 1/6)
+}
+roots <- c(1 + 0.8, 1 - 0.8, 1 + 1/sqrt(6), 1 - 1/sqrt(6))
+data.frame(eigenvalue = roots,
+           characteristic_value = characteristic(roots))
+```
+
+## 6. Find the eigenvectors
+
+For each eigenvalue, solve:
+
+$$
+(S-\lambda I)\mathbf v=\mathbf0.
+$$
+
+Then scale the resulting vector so its length is $1$. This scaling is separate from standardizing the original data.
+
+For $\lambda=1.8$, the first two equations are:
+
+$$
+-0.8v_1+0.8v_2=0,\qquad
+0.8v_1-0.8v_2=0.
+$$
+
+Both say $v_1=v_2$. The other two coordinates are zero, so one possible direction is $(1,1,0,0)^T$.
+
+Its length is $\sqrt{1^2+1^2}=\sqrt2$. Dividing by $\sqrt2$ gives the unit eigenvector:
+
+$$
+\mathbf v=\frac1{\sqrt2}\begin{bmatrix}1\\1\\0\\0\end{bmatrix}.
+$$
+
+Applying the same method to the other eigenvalues gives:
+
+| Eigenvalue | Corresponding unit eigenvector |
+|-----------:|--------------------------------|
+|      $1.8$ | $(1,1,0,0)^T/\sqrt2$           |
+|      $0.2$ | $(1,-1,0,0)^T/\sqrt2$          |
+| $1.408248$ | $(0,0,1,1)^T/\sqrt2$           |
+| $0.591752$ | $(0,0,1,-1)^T/\sqrt2$          |
+
+The superscript $T$ means these tuples are column vectors. Here, $v_j$ denotes coordinate $j$ within a single eigenvector.
+
+An eigenvector and its negative describe the same PCA axis. Either sign is valid. Numerical software may choose different signs from those used here.
+
+## 7. Order the principal components
+
+**Sort eigenvalues from largest to smallest, keeping each eigenvector paired with its eigenvalue.**
+
+The explained variance percentage is:
+
+$$
+\text{Explained variance of PC }k
+=\frac{\lambda_k}{\sum_{j=1}^{p}\lambda_j}\times100\%.
+$$
+
+In our example, the eigenvalues sum to $4$, matching the total variance of $S$.
+
+| Component | Eigenvalue | Explained variance | Cumulative variance |
+|-----------|-----------:|-------------------:|--------------------:|
+| PC1       | $1.800000$ |          $45.00\%$ |           $45.00\%$ |
+| PC2       | $1.408248$ |          $35.21\%$ |           $80.21\%$ |
+| PC3       | $0.591752$ |          $14.79\%$ |           $95.00\%$ |
+| PC4       | $0.200000$ |           $5.00\%$ |          $100.00\%$ |
+
+The component formulas are:
+
+$$
+\begin{aligned}
+\mathrm{PC1}&=\frac{z_1+z_2}{\sqrt2},\\
+\mathrm{PC2}&=\frac{z_3+z_4}{\sqrt2},\\
+\mathrm{PC3}&=\frac{z_3-z_4}{\sqrt2},\\
+\mathrm{PC4}&=\frac{z_1-z_2}{\sqrt2}.
+\end{aligned}
+$$
+
+Here, $z_j$ means the standardized value of variable $j$ for a particular observation.
+
+- **PC1** measures the joint level of variables 1 and 2.
+- **PC2** measures the joint level of variables 3 and 4.
+- **PC3** measures the difference between variables 3 and 4.
+- **PC4** measures the difference between variables 1 and 2.
+
+Variables 1 and 2 move together strongly, so their joint level varies much more than their difference.
+
+```{r ordered-eigenvalues}
+lambda <- c(1.8, 1 + 1/sqrt(6), 1 - 1/sqrt(6), 0.2)
+variance_table <- data.frame(
+  Component = paste0("PC", 1:p),
+  Eigenvalue = lambda,
+  Explained_percent = 100 * lambda / sum(lambda),
+  Cumulative_percent = 100 * cumsum(lambda) / sum(lambda)
+)
+knitr::kable(variance_table, digits = 4)
+```
+
+## 8. Project the observations onto the PCs
+
+Put the ordered eigenvectors into the columns of a matrix $V$:
+
+$$
+V=\frac1{\sqrt2}\begin{bmatrix}
+1&0&0&1\\
+1&0&0&-1\\
+0&1&1&0\\
+0&1&-1&0
+\end{bmatrix}.
+$$
+
+Calculate:
+
+$$
+\boxed{T=ZV}
+$$
+
+- $V$ contains the component directions or **weights**.
+- $T$ contains the **scores**: each observation's coordinates on the new axes.
+
+For observation 1:
+
+$$
+\mathrm{PC1}_1=\frac{1.2649+0.6325}{\sqrt2}\approx1.3416,
+$$
+
+$$
+\mathrm{PC2}_1=\frac{1+0.8165}{\sqrt2}\approx1.2845.
+$$
+
+The complete score matrix is:
+
+$$
+T\approx\begin{bmatrix}
+1.3416&1.2845&0.1298&0.4472\\
+-1.3416&1.2845&0.1298&-0.4472\\
+1.3416&-0.7071&-0.7071&-0.4472\\
+-1.3416&-0.7071&-0.7071&0.4472\\
+0&-1.1547&1.1547&0
+\end{bmatrix}.
+$$
+
+Rows still represent the same five observations. Columns now represent PC1 through PC4.
+
+```{r scores}
+V <- cbind(
+  PC1 = c(1, 1, 0, 0),
+  PC2 = c(0, 0, 1, 1),
+  PC3 = c(0, 0, 1, -1),
+  PC4 = c(1, -1, 0, 0)
+) / sqrt(2)
+T <- Z %*% V
+round(T, 4)
+```
+
+A useful check is:
+
+$$
+\frac{T^TT}{n-1}\approx\begin{bmatrix}
+1.8&0&0&0\\
+0&1.408248&0&0\\
+0&0&0.591752&0\\
+0&0&0&0.2
+\end{bmatrix}.
+$$
+
+This confirms that each component's variance equals its eigenvalue, and different components have zero covariance: they are uncorrelated. Uncorrelated components are not necessarily statistically independent.
+
+```{r check-score-covariance}
+round(crossprod(T) / (n - 1), 6)
+```
+
+## 9. Choose how many components to retain
+
+The choice depends on how much variation you need to preserve.
+
+- Keeping **two components** preserves about **80.21%** of the standardized variation.
+- Keeping **three components** preserves **95%**.
+- Keeping all four preserves everything but gives no dimensionality reduction.
+
+If we choose two components, the final reduced dataset is:
+
+$$
+\boxed{T_2\approx\begin{bmatrix}
+1.3416&1.2845\\
+-1.3416&1.2845\\
+1.3416&-0.7071\\
+-1.3416&-0.7071\\
+0&-1.1547
+\end{bmatrix}}
+$$
+
+We have reduced the data from **5 × 4 to 5 × 2**.
+
+“80.21% preserved” refers to variance, not prediction accuracy or the percentage of original values recovered.
+
+```{r reduced-data}
+k <- 2
+V_k <- V[, seq_len(k), drop = FALSE]
+T_k <- Z %*% V_k
+round(T_k, 4)
+```
+
+## 10. Optional: reconstruct approximate original values
+
+Let $V_2$ contain the first two columns of $V$. An approximation of the standardized data is:
+
+$$
+\hat Z=T_2V_2^T.
+$$
+
+The hat means “approximation.” Undo standardization, column by column:
+
+$$
+\hat x_{ij}=\mu_j+s_j\hat z_{ij}.
+$$
+
+Using all four PCs reconstructs the original data exactly, apart from numerical rounding. Keeping fewer PCs loses some detail; PCA chooses the retained directions to minimize total squared reconstruction error in the space being analyzed—here, the standardized data.
+
+```{r reconstruction}
+Z_hat <- T_k %*% t(V_k)
+X_hat <- sweep(sweep(Z_hat, 2, s, FUN = "*"), 2, mu, FUN = "+")
+round(X_hat, 4)
+```
+
+For a new observation, use the **same means, standard deviations, and component directions** learned above:
+
+$$
+z_{\mathrm{new},j}=\frac{x_{\mathrm{new},j}-\mu_j}{s_j},
+\qquad
+\mathbf t_{\mathrm{new}}=\mathbf z_{\mathrm{new}}V_2.
+$$
+
+In the last formula, the new standardized observation is represented as a row vector.
+
+## 11. Verify using R's built-in PCA
+
+`prcomp()` performs PCA using singular value decomposition. It avoids constructing and solving the characteristic polynomial explicitly.
+
+```{r builtin-pca}
+fit <- prcomp(X, center = TRUE, scale. = TRUE)
+summary(fit)
+fit$rotation  # Component weights; signs may differ from the hand calculation.
+fit$x         # Observation scores.
+
+# Eigenvalues are squared component standard deviations.
+stopifnot(isTRUE(all.equal(unname(fit$sdev^2), lambda)))
+
+# Verify the hand-derived eigenvectors and their unit lengths.
+stopifnot(max(abs(S %*% V - V %*% diag(lambda))) < 1e-10)
+stopifnot(max(abs(crossprod(V) - diag(p))) < 1e-10)
+
+# Keeping all four components reconstructs the standardized data.
+stopifnot(max(abs(T %*% t(V) - Z)) < 1e-10)
+```
+
+The weights and scores returned by `prcomp()` can differ in sign from the displayed ones. If a component's direction changes sign, its scores also change sign; its variance and reconstructed data remain the same.
+
+## Calculation checklist
+
+| Step | Calculation | Purpose |
+|------------------------|------------------------|------------------------|
+| 1 | Arrange observations in rows, variables in columns | Define $X$ |
+| 2 | Calculate column means $\mu_j$ | Find the average observation |
+| 3 | Subtract means | Center the data |
+| 4 | Optionally divide by $s_j$ | Put variables on comparable scales |
+| 5 | $S=Z^TZ/(n-1)$ | Calculate covariance |
+| 6 | Solve $\det(S-\lambda I)=0$, using LU if desired | Find eigenvalues |
+| 7 | Solve $(S-\lambda I)\mathbf v=0$; make each vector unit length | Find component directions |
+| 8 | Sort eigenvalues and their eigenvectors in descending order | Label PC1, PC2, etc. |
+| 9 | Calculate explained and cumulative variance | Choose how many PCs to retain |
+| 10 | $T_k=ZV_k$ | Obtain the reduced dataset |
+
+If you choose centering without standardization, replace $Z$ with $C$ throughout the covariance and projection calculations.
+
+## 

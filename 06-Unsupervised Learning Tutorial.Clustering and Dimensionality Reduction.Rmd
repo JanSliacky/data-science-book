@@ -1,0 +1,514 @@
+---
+title: "Unsupervised Learning: Clustering and Dimensionality Reduction"
+author: "Jan Sliacky"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: yes
+  html_document:
+    toc: yes
+    toc_float: yes
+    highlight: kate
+    toc_depth: 4
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 8,
+  fig.height = 5,
+  fig.align = "center"
+)
+set.seed(2026)
+```
+
+# Unsupervised Learning: Clustering and Dimensionality Reduction
+
+Unsupervised learning analyzes observations for which no response variable is supplied. Its aim is not to predict a known target, but to discover useful structure: groups of similar observations, unusual cases, and lower-dimensional representations of complex data.
+
+This lecture combines theory, worked R examples, and exercises. It uses the NCI60 gene-expression data from *An Introduction to Statistical Learning* (ISLR): 64 cancer cell lines measured on 6,830 genes.[^1]
+
+[^1]: James, G., Witten, D., Hastie, T., Tibshirani, R., and Taylor, J. (2023). *An Introduction to Statistical Learning: With Applications in R* (2nd ed.). Springer. <https://www.statlearning.com/>.
+
+| Author | Last Edit | Document Changes | Details |
+|:---|:---|:---|:---|
+| Jan Sliacky | 29-09-2026 | First version | Lecture and exercises for the English AI study programme |
+
+## Learning Outcomes
+
+By the end of the session, you should be able to:
+
+1.  distinguish supervised from unsupervised learning and explain why validation is harder without labels;
+2.  standardize data appropriately before using distance-based methods;
+3.  perform and interpret principal component analysis (PCA);
+4.  apply k-means and hierarchical clustering in R;
+5.  choose and justify a number of clusters using multiple diagnostics;
+6.  explain the effect of distance measures and linkage choices; and
+7.  communicate clustering results without mistaking exploratory groups for ground truth.
+
+## Tools of the Craft
+
+| Package      | Purpose in this tutorial                   |
+|:-------------|:-------------------------------------------|
+| `tidyverse`  | Data transformation, tables, and graphics  |
+| `ISLR2`      | NCI60 data distributed with the ISLR book  |
+| `cluster`    | Silhouette widths for cluster diagnostics  |
+| `factoextra` | Optional PCA and clustering visualizations |
+
+Install packages once from the R console. Do not put installation commands in an analysis that will be knitted repeatedly.
+
+```{r install-packages, eval=FALSE, results='hide'}
+install.packages(c("tidyverse", "ISLR2", "cluster", "factoextra"))
+```
+
+```{r load-packages, results='hide'}
+library(tidyverse)
+library(ISLR2)
+library(cluster)
+```
+
+## What Is Unsupervised Learning?
+
+In supervised learning, each row has predictors $x_i$ and a known response $y_i$. A model learns a relationship between them and is assessed by its ability to predict held-out responses. In unsupervised learning, only the feature matrix is available:
+
+$$
+X = \begin{bmatrix}
+x_{11} & \cdots & x_{1p} \\
+\vdots & \ddots & \vdots \\
+x_{n1} & \cdots & x_{np}
+\end{bmatrix}.
+$$
+
+Here, $n$ is the number of observations, $p$ is the number of measured features, and $x_{ij}$ is feature $j$ for observation $i$. We seek patterns in $X$ itself.
+
+| Task | Typical question | Example output |
+|:---|:---|:---|
+| Clustering | Which observations are similar? | Cluster memberships |
+| Dimensionality reduction | Can many features be summarized compactly? | Principal components |
+| Anomaly detection | Which observations are unusual? | Anomaly scores |
+| Association discovery | Which variables or events co-occur? | Rules or networks |
+
+There is often no unique correct answer. A clustering can be mathematically valid yet scientifically unhelpful. Therefore, practical assessment combines internal diagnostics, stability under reasonable choices, domain knowledge, and, when available, external labels that were not used to fit the clusters.
+
+### Distance and Similarity
+
+Many methods begin by defining how alike two observations are. For numeric observations $x_i$ and $x_{i'}$, Euclidean distance is
+
+$$
+d(x_i, x_{i'}) = \sqrt{\sum_{j=1}^{p}(x_{ij} - x_{i'j})^2}.
+$$
+
+| Choice | Useful when | Caution |
+|:---|:---|:---|
+| Euclidean distance | Magnitudes and straight-line geometry matter | Sensitive to scale and outliers |
+| Manhattan distance | Coordinate-wise differences are meaningful | Still scale-sensitive |
+| Correlation distance | Expression profiles have similar shapes | Ignores absolute level |
+| Gower distance | Numeric and categorical features are mixed | Requires deliberate variable weights |
+
+The distance measure is part of the model. Changing it can change the discovered groups.
+
+### Why Scaling Matters
+
+If one variable is measured in thousands and another varies between zero and one, Euclidean distance is dominated by the large-scale variable. Standardization converts each feature to a z-score:
+
+$$
+z_{ij} = \frac{x_{ij} - \bar{x}_j}{s_j},
+$$
+
+where $\bar{x}_j$ and $s_j$ are the mean and standard deviation of feature $j$. This gives every retained feature unit variance. Scaling is normally appropriate for PCA and Euclidean-distance clustering, but not automatic: features should be standardized only when equal relative influence is meaningful.
+
+### Exercise 1: The Effect of Scale
+
+Two observations have values `age = 20, income = 30000` and `age = 30, income = 35000`.
+
+1.  Calculate their Euclidean distance using the raw variables.
+2.  Which variable contributes most to that distance?
+3.  Explain why z-score standardization can make the comparison more meaningful.
+4.  Give one situation in which scaling every variable equally would be inappropriate.
+
+#### Suggested solution
+
+```{r exercise-1-solution}
+person_a <- c(age = 20, income = 30000)
+person_b <- c(age = 30, income = 35000)
+
+sqrt(sum((person_a - person_b)^2))
+```
+
+The income difference dominates because it is measured in much larger units. Standardization compares deviations relative to each variable's variability. Equal weighting is inappropriate when a variable has a justified intrinsic scale or when changing its unit would not be expected to alter its importance.
+
+## Case Study: NCI60 Cancer Cell Lines
+
+The NCI60 data contain gene-expression measurements from 64 cancer cell lines. `NCI60$data` is the numeric expression matrix; `NCI60$labs` gives the cancer-type label. We will not use the labels to create clusters. They are retained only for post hoc interpretation.[^2]
+
+[^2]: Shoemaker, R. H. (2006). The NCI60 human tumour cell line anticancer drug screen. *Nature Reviews Cancer*, 6, 813-823. <https://doi.org/10.1038/nrc1951>.
+
+```{r inspect-nci60}
+data(NCI60)
+nci_data <- NCI60$data
+nci_labels <- factor(NCI60$labs)
+
+dim(nci_data)
+table(nci_labels)
+```
+
+Each row is a cell line and each column is a gene. Since genes differ substantially in variability, we standardize the columns before distance-based analysis. `scale()` centers and scales each gene across the 64 cell lines.
+
+```{r prepare-nci60}
+nci_scaled <- scale(nci_data)
+
+stopifnot(
+  nrow(nci_scaled) == length(nci_labels),
+  all(round(colMeans(nci_scaled), 10) == 0)
+)
+```
+
+High-dimensional data are challenging: distances can become less discriminating, visual inspection is impossible, and irrelevant/noisy genes may obscure structure. PCA provides a compact starting point.
+
+## Principal Component Analysis
+
+PCA finds orthogonal directions through feature space along which the observations vary most. The first principal component (PC1) is the linear combination of features with maximum variance; PC2 is the maximum-variance direction constrained to be orthogonal to PC1, and so on.
+
+For centered data, component $m$ has scores
+
+$$
+z_{im} = \sum_{j=1}^{p} \phi_{jm}x_{ij},
+$$
+
+where $\phi_{jm}$ is the loading of gene $j$ on component $m$. The vector of loadings defines a direction; the score $z_{im}$ locates observation $i$ along that direction.
+
+### PCA HOW TO
+
+1.  Standardization of the Data: PCA begins by standardizing the features so that they have a mean of 0 and a variance of 1. This is essential because PCA wants to maximize variance, which is sensitive to the scale of the data. $$z = \frac{x - \mu}{\sigma}$$ $x$: original value $\mu$: mean $\sigma$: standard deviation
+2.  Covariance Matrix: Next, it computes the covariance matrix, which measures how the features in the dataset are dependent on each other. If certain features are highly correlated, PCA seeks to combine them into a smaller set of components to capture the most variance. $$
+    S_{jk} = \frac{1}{n-1}\sum_{i=1}^{n}(x_{ij}-\bar{x}_j)(x_{ik}-\bar{x}_k),
+    \qquad j,k=1,\ldots,p.
+    $$
+3.  Eigenvalues and Eigenvectors: Then, the eigenvalues and eigenvectors of the covariance matrix are then calculated. The eigenvectors represent the directions (principal components) in which the data varies, and the eigenvalues give the magnitude of this variance. We need this for the final projection of this data. $$
+    A\mathbf{v} = \lambda\mathbf{v}, \qquad \mathbf{v}\neq\mathbf{0}
+    $$ $$
+    \det(A-\lambda I)=0
+    $$ $$
+    (A-\lambda I)\mathbf{v}=\mathbf{0}
+    $$ 4. Projecting the Data: The data is then projected onto the principal components, reducing the number of dimensions while preserving as much variance as possible. $$
+    Z = X_c V_k
+    $$ $X_c$: centered data matrix ($n \times p$). $V_k$: columns are the $k$ eigenvectors with the largest eigenvalues ($p \times k$). $Z$: projected data, or principal component scores ($n \times k$).
+
+### Fit PCA
+
+The data have already been standardized, so we explicitly disable a second scaling step.
+
+```{r fit-pca}
+nci_pca <- prcomp(nci_scaled, center = FALSE, scale. = FALSE)
+
+variance_explained <- nci_pca$sdev^2 / sum(nci_pca$sdev^2)
+pca_variance <- tibble(
+  component = seq_along(variance_explained),
+  proportion = variance_explained,
+  cumulative_proportion = cumsum(variance_explained)
+)
+
+slice_head(pca_variance, n = 10)
+```
+
+### Scree Plot and Scores Plot
+
+A scree plot shows the variance explained by each component. It helps decide how many components are useful, but it does not provide a universal cut-off. Look for an elbow, cumulative explanatory value, and whether the representation serves the scientific task.
+
+```{r pca-plots}
+ggplot(slice_head(pca_variance, n = 20), aes(component, proportion)) +
+  geom_col(fill = "#2C5F2D") +
+  geom_line(aes(y = cumulative_proportion), color = "#B23A48") +
+  geom_point(aes(y = cumulative_proportion), color = "#B23A48") +
+  scale_y_continuous(labels = scales::percent) +
+  labs(
+    title = "Variance explained by the first 20 principal components",
+    x = "Principal component",
+    y = "Proportion (bars) or cumulative proportion (line)"
+  ) +
+  theme_minimal()
+
+pca_scores <- as_tibble(nci_pca$x[, 1:10]) %>%
+  mutate(cancer_type = nci_labels, cell_line = row_number())
+
+ggplot(pca_scores, aes(PC1, PC2, color = cancer_type)) +
+  geom_point(size = 2.5, alpha = 0.85) +
+  labs(title = "NCI60 cell lines on the first two principal components") +
+  theme_minimal() +
+  theme(legend.position = "right")
+```
+
+The color labels in this plot are **not** inputs to PCA. They indicate whether an unsupervised representation aligns with known cancer types. Separation in a two-dimensional plot is suggestive, not proof that the complete high-dimensional groups are well separated.
+
+### Reading PCA Responsibly
+
+| Quantity | Interpretation | Not an interpretation |
+|:---|:---|:---|
+| Score | Position of an observation on a component | A class probability |
+| Loading | Contribution of a feature to a component | A causal effect |
+| Variance explained | Variation retained by components | Predictive accuracy |
+| PC plot | Low-dimensional projection | The full geometry of all genes |
+
+### Exercise 2: PCA Diagnostics
+
+1.  What proportion of variation is explained by PC1 and PC2 together?
+2.  How many PCs are needed to reach at least 50% cumulative variance in this data?
+3.  Name two reasons why two visible groups in a PC1--PC2 plot may overlap even if they are separable using other components.
+4.  Why does high variance not necessarily mean that a principal component is scientifically important?
+
+#### Suggested solution
+
+```{r exercise-2-solution}
+pca_variance %>%
+  summarise(
+    pc1_and_pc2 = sum(proportion[1:2]),
+    components_for_50_percent = min(component[cumulative_proportion >= 0.50])
+  )
+```
+
+Later components can contain separation that is invisible in PC1--PC2, and a two-dimensional projection necessarily loses information. A high-variance component may reflect technical variation, batch effects, or a large but irrelevant source of biological variation.
+
+## K-Means Clustering
+
+K-means partitions observations into a pre-specified number $K$ of non-overlapping clusters. It minimizes the total within-cluster sum of squares:
+
+$$
+\underset{C_1,\ldots,C_K}{\operatorname{minimize}}
+\sum_{k=1}^{K}\sum_{i \in C_k} ||x_i - \bar{x}_{C_k}||^2,
+$$
+
+where $C_k$ is cluster $k$ and $\bar{x}_{C_k}$ is its centroid.
+
+The algorithm alternates between assigning each point to the nearest centroid and recalculating centroids. It stops at a local optimum, so different initializations can give different answers. Use `nstart` greater than one.
+
+### Cluster PC Scores
+
+Clustering all 6,830 genes is possible, but it may be noisy and computationally harder to interpret. Here we cluster the first 10 PC scores as a transparent dimension-reduction pipeline. The selected number of components is a modeling decision that should be documented.
+
+```{r fit-kmeans}
+set.seed(2026)
+pc_for_clustering <- nci_pca$x[, 1:10]
+
+nci_kmeans <- kmeans(pc_for_clustering, centers = 4, nstart = 100)
+
+kmeans_plot_data <- pca_scores %>%
+  mutate(cluster = factor(nci_kmeans$cluster))
+
+ggplot(kmeans_plot_data, aes(PC1, PC2, color = cluster)) +
+  geom_point(size = 2.5, alpha = 0.85) +
+  labs(title = "K-means clusters (K = 4) projected onto PC1 and PC2") +
+  theme_minimal()
+```
+
+`K = 4` is only a provisional choice. The plot uses PC1 and PC2 for display, while k-means used ten components. Do not judge the entire clustering only from its two-dimensional projection.
+
+### Choosing K
+
+There is no purely automatic answer to the number of clusters. Use several pieces of evidence.
+
+| Diagnostic | What it measures | Limitation |
+|:---|:---|:---|
+| Elbow / total WSS | Improvement in within-cluster compactness | Elbows can be ambiguous |
+| Average silhouette | Cohesion relative to nearest other cluster | Favors compact, separated groups |
+| Stability | Reproducibility after resampling/perturbation | Requires extra computation |
+| Domain usefulness | Whether groups answer a real question | Can introduce confirmation bias |
+
+```{r choose-k}
+k_candidates <- 2:10
+k_diagnostics <- map_dfr(k_candidates, function(k) {
+  fit <- kmeans(pc_for_clustering, centers = k, nstart = 100)
+  silhouette_values <- silhouette(fit$cluster, dist(pc_for_clustering))
+
+  tibble(
+    k = k,
+    total_withinss = fit$tot.withinss,
+    average_silhouette = mean(silhouette_values[, "sil_width"])
+  )
+})
+
+ggplot(k_diagnostics, aes(k, total_withinss)) +
+  geom_line() +
+  geom_point(size = 2) +
+  scale_x_continuous(breaks = k_candidates) +
+  labs(title = "Elbow diagnostic", x = "Number of clusters", y = "Total within-cluster sum of squares") +
+  theme_minimal()
+
+ggplot(k_diagnostics, aes(k, average_silhouette)) +
+  geom_line(color = "#2C5F2D") +
+  geom_point(size = 2, color = "#2C5F2D") +
+  scale_x_continuous(breaks = k_candidates) +
+  labs(title = "Average silhouette diagnostic", x = "Number of clusters", y = "Average silhouette width") +
+  theme_minimal()
+```
+
+For observation $i$, silhouette width is
+
+$$
+s(i) = \frac{b(i)-a(i)}{\max\{a(i), b(i)\}},
+$$
+
+where $a(i)$ is its average distance to members of its own cluster and $b(i)$ is the lowest average distance to another cluster. Values close to 1 indicate a well-matched point; values near 0 lie on a boundary; negative values may indicate a questionable assignment.
+
+### Exercise 3: Inspect K-Means
+
+1.  Which candidate K has the highest average silhouette width?
+2.  Does the elbow plot support exactly the same K? Explain any disagreement.
+3.  Refit the selected K with `nstart = 1` and then `nstart = 100`. Is the total within-cluster sum of squares identical?
+4.  Why are small, non-spherical, or unequal-density clusters difficult for k-means?
+
+#### Suggested solution
+
+```{r exercise-3-solution}
+best_silhouette_k <- k_diagnostics %>%
+  slice_max(average_silhouette, n = 1, with_ties = FALSE)
+
+set.seed(2026)
+one_start <- kmeans(pc_for_clustering, centers = best_silhouette_k$k, nstart = 1)
+many_starts <- kmeans(pc_for_clustering, centers = best_silhouette_k$k, nstart = 100)
+
+tibble(
+  run = c("One initialization", "One hundred initializations"),
+  total_withinss = c(one_start$tot.withinss, many_starts$tot.withinss)
+)
+```
+
+K-means uses Euclidean distance and centroids, so it works best for roughly spherical, similarly sized clusters. Multiple starts reduce the risk of accepting a poor local optimum; they do not prove that the chosen K is true.
+
+## Hierarchical Clustering
+
+Agglomerative hierarchical clustering begins with every observation in its own cluster. It repeatedly merges the two closest clusters until one cluster remains. The resulting dendrogram records the sequence of merges; a horizontal cut selects a chosen number of groups.
+
+The answer depends on linkage, the rule used to measure distance between clusters.
+
+| Linkage | Cluster distance | Typical behavior |
+|:---|:---|:---|
+| Complete | Largest pairwise distance | Compact clusters; sensitive to outliers |
+| Average | Mean pairwise distance | A balanced compromise |
+| Single | Smallest pairwise distance | Can create long chains |
+| Ward's method | Increase in within-cluster variation | Often compact, variance-oriented groups |
+
+```{r hierarchical-clustering}
+nci_distance <- dist(pc_for_clustering)
+
+hc_complete <- hclust(nci_distance, method = "complete")
+hc_average <- hclust(nci_distance, method = "average")
+hc_ward <- hclust(nci_distance, method = "ward.D2")
+
+par(mfrow = c(3, 1), mar = c(2, 4, 2, 1))
+plot(hc_complete, labels = nci_labels, main = "Complete linkage", xlab = "", sub = "")
+plot(hc_average, labels = nci_labels, main = "Average linkage", xlab = "", sub = "")
+plot(hc_ward, labels = nci_labels, main = "Ward's linkage", xlab = "", sub = "")
+par(mfrow = c(1, 1))
+```
+
+### Cutting and Comparing a Dendrogram
+
+```{r cut-dendrogram}
+ward_clusters <- factor(cutree(hc_ward, k = 4))
+
+cluster_composition <- tibble(
+  cancer_type = nci_labels,
+  ward_cluster = ward_clusters
+) %>%
+  count(ward_cluster, cancer_type) %>%
+  group_by(ward_cluster) %>%
+  mutate(proportion = n / sum(n)) %>%
+  ungroup()
+
+cluster_composition
+```
+
+The label table is descriptive, not a supervised performance score. Clusters may split a cancer type for meaningful biological reasons, and similarly named types may not be homogeneous in gene expression.
+
+### Exercise 4: Linkage Choices
+
+1.  Cut each of the three dendrograms into four clusters with `cutree()`.
+2.  Which pairs of cell lines appear to remain together across all three linkage choices?
+3.  Why might a large vertical gap in a dendrogram suggest, but not prove, a sensible cut?
+4.  What is the principal disadvantage of single linkage on noisy data?
+
+#### Suggested solution
+
+```{r exercise-4-solution}
+linkage_clusters <- tibble(
+  cell_line = seq_along(nci_labels),
+  complete = cutree(hc_complete, k = 4),
+  average = cutree(hc_average, k = 4),
+  ward = cutree(hc_ward, k = 4)
+)
+
+slice_head(linkage_clusters, n = 10)
+```
+
+A large merge height means that the algorithm merged two relatively dissimilar groups, but this interpretation depends on the linkage and distance choices. Single linkage can join distinct dense groups through a chain of nearby observations, a phenomenon called chaining.
+
+## Interpreting and Validating Clusters
+
+Unsupervised results are hypotheses about structure, not final discoveries by themselves. A responsible workflow checks whether results are robust to reasonable analytic choices.
+
+1.  inspect distributions, missingness, duplicate rows, and outliers before clustering;
+2.  justify feature selection, transformation, scaling, and distance;
+3.  compare several values of K and, where relevant, several linkage methods;
+4.  assess stability with resampling or a second dataset;
+5.  describe external labels only after fitting; and
+6.  consult domain experts before attaching names or consequences to clusters.
+
+### A Simple Stability Check
+
+The following exercise repeatedly omits 20% of cell lines, refits k-means, and records the total within-cluster sum of squares. This does not align cluster labels across runs, so it measures only one aspect of stability. More complete studies compare co-clustering or adjusted agreement on overlapping observations.
+
+```{r stability-check}
+set.seed(2026)
+stability_wss <- map_dbl(seq_len(50), function(iteration) {
+  rows <- sample(seq_len(nrow(pc_for_clustering)), size = floor(0.8 * nrow(pc_for_clustering)))
+  kmeans(pc_for_clustering[rows, ], centers = 4, nstart = 100)$tot.withinss
+})
+
+tibble(total_withinss = stability_wss) %>%
+  summarise(
+    mean = mean(total_withinss),
+    standard_deviation = sd(total_withinss),
+    minimum = min(total_withinss),
+    maximum = max(total_withinss)
+  )
+```
+
+### Exercise 5: A Reproducible Analysis
+
+Design a clustering workflow for a new high-dimensional dataset.
+
+1.  State which preprocessing choices must be made before inspecting clusters.
+2.  Explain how you would select a range of K values to investigate.
+3.  Propose one internal diagnostic and one stability diagnostic.
+4.  State one claim that the clustering results would **not** justify.
+
+#### Suggested solution
+
+A defensible workflow specifies transformations, scaling, feature filters, distance, and the candidate range of K before interpreting results. It can report silhouette widths as an internal diagnostic and compare cluster memberships after bootstrap resampling as a stability diagnostic. A cluster alone does not justify a causal claim, a clinical intervention, or a definitive new disease category.
+
+## Common Pitfalls
+
+1.  **Treating labels as inputs by accident.** Known class labels invalidate an unsupervised analysis if included as features.
+2.  **Ignoring scale.** Large-unit variables dominate Euclidean distances and PCA.
+3.  **Choosing K from one plot.** Elbow plots, silhouettes, stability, and usefulness can disagree.
+4.  **Over-interpreting a PC plot.** PC1 and PC2 are only a projection of the data.
+5.  **Assuming cluster number implies truth.** Algorithms always return K groups when asked, even if no natural groups exist.
+6.  **Forgetting randomness.** K-means can vary with initialization; set and report a seed.
+7.  **Calling clusters causal categories.** Clusters summarize associations in the selected data and representation.
+
+## Summary
+
+Unsupervised learning discovers structure in data without a response variable. Its core decisions are not merely technical: selecting features, scaling, a distance measure, a clustering algorithm, and a cluster count all encode assumptions about what similarity means.
+
+PCA provides low-dimensional directions that preserve as much variation as possible, while k-means partitions data around centroids and hierarchical clustering records nested merges. The NCI60 example illustrates a realistic high-dimensional setting in which PCA supports visualization and clustering, but known cancer labels are used only to interpret the results after the analysis.
+
+Good unsupervised analysis reports its choices, compares reasonable alternatives, checks stability, and frames clusters as evidence to investigate rather than as automatically discovered ground truth.
+
+## Further Practice
+
+1.  Repeat k-means on all scaled genes instead of the first ten PCs. Compare the silhouette profile and cluster composition.
+2.  Replace Euclidean distance with correlation distance, `as.dist(1 - cor(t(nci_scaled)))`, before hierarchical clustering. Explain the scientific difference.
+3.  Use `fviz_cluster()` and `fviz_silhouette()` from `factoextra` to create alternative visual diagnostics.
+4.  Investigate whether a small number of high-variance genes dominate PC1 by examining `nci_pca$rotation`.

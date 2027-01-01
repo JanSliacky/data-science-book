@@ -1,0 +1,420 @@
+---
+title: "The example project workflow"
+author: "Jan Sliacky"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+  pdf_document:
+    toc: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## An example data science project workflow
+
+The R language (using the RStudio GUI) offers endless possibilities when working with the data. In this example, we will introduce you to the full workflow from loading the data to presenting the data in the tailor-made applicaton to client.
+
+This lecture is to show the "full circle" from Rscript through Shiny App to Dockerization and Deployment.
+
+First, lets see the Rscript:
+
+```{r echo=TRUE, message=FALSE, warning=FALSE, results='hide'}
+library(randomForest)
+library(ggplot2)
+
+# =========================
+# USER SETTINGS
+# =========================
+dataset_name <- "Titanic"   # "iris", "mtcars", "Titanic"
+
+ntree <- 100
+mtry <- 2 
+nodesize <- 1
+maxnodes <- 30
+replace <- TRUE
+importance <- TRUE
+
+# =========================
+# LOAD DATA
+# =========================
+get_data <- function(name) {
+  switch(name,
+         "iris" = iris,
+         "mtcars" = transform(mtcars, cyl = as.factor(cyl)),
+         "Titanic" = {
+           data(Titanic)
+           df <- as.data.frame(Titanic)
+           df <- df[rep(1:nrow(df), df$Freq), ]
+           df$Freq <- NULL
+           df$Survived <- as.factor(df$Survived)
+           df
+         }
+  )
+}
+
+get_formula <- function(name) {
+  switch(name,
+         "iris" = Species ~ .,
+         "mtcars" = cyl ~ .,
+         "Titanic" = Survived ~ .
+  )
+}
+
+df <- na.omit(get_data(dataset_name))
+formula <- get_formula(dataset_name)
+
+# =========================
+# SHOW STRUCTURE
+# =========================
+cat("===== DATA STRUCTURE =====\n")
+str(df)
+
+# =========================
+# CHECK MTRY VALIDITY
+# =========================
+num_features <- ncol(df) - 1
+if (mtry > num_features) {
+  stop(paste("mtry cannot be greater than number of predictors:", num_features))
+}
+
+# =========================
+# TRAIN MODEL
+# =========================
+set.seed(123)
+
+rf_model <- randomForest(
+  formula,
+  data = df,
+  ntree = ntree,
+  mtry = mtry,
+  nodesize = nodesize,
+  maxnodes = maxnodes,
+  replace = replace,
+  importance = importance
+)
+
+# =========================
+# METRICS
+# =========================
+oob_error <- as.numeric(tail(rf_model$err.rate[, "OOB"], 1))
+accuracy <- 1 - oob_error
+
+cat("\n===== MODEL OUTPUT =====\n")
+print(rf_model)
+
+cat("\nFinal OOB Error:", oob_error, "\n")
+cat("Accuracy:", accuracy, "\n")
+
+cat("\n===== OOB CONFUSION MATRIX =====\n")
+print(rf_model$confusion)
+
+# =========================
+# PLOT: OOB ERROR
+# =========================
+err <- data.frame(
+  Trees = 1:nrow(rf_model$err.rate),
+  OOB_Error = rf_model$err.rate[, "OOB"]
+)
+
+ggplot(err, aes(x = Trees, y = OOB_Error)) +
+  geom_line(color="red") +
+  ggtitle(paste("OOB Error vs Trees -", dataset_name)) +
+  xlab("Number of Trees") +
+  ylab("OOB Error")
+
+# =========================
+# VARIABLE IMPORTANCE
+# =========================
+if (importance) {
+  varImpPlot(rf_model)
+}
+
+# =========================
+# FULL CONFUSION MATRIX
+# =========================
+target <- all.vars(formula)[1]
+
+cm_oob <- caret::confusionMatrix(
+  data      = factor(rf_model$predicted, levels = levels(df[[target]])),
+  reference = df[[target]]
+)
+print(cm_oob)
+```
+
+This is a simple Random Forest simulator. It works with three in-built datasets.
+
+We did not use tidyverse, only necessary parts since the full tidyverse would slow down the dockerization and deployment process.
+
+## Shiny app
+
+For the presenation purposes, the Shiny framework is our preferred choice. This allows you to create the interactive app that can be accessed everywhere (for more info read the documentation[^1]). See closely how the initial code is being transformed.
+
+[^1]: [The Shiny documentation](https://www.rdocumentation.org/packages/shiny/versions/1.9.1)
+
+The shiny framework uses two basic objects - **the ui** (i.e. frontend) and **the server** (i.e. backend). The frontend is interactive. In this example case, you can upload your own data (the limiting factor - the structure has to be the same as the example data) and you can specify the size of the training and the testing sample.
+
+Shiny is a straightforward and beginner-friendly framework that can grow into an advanced complexity production-grade app. It can be modularized, allows the authentification, connects to databases, can be integrated with external APIs (e.g. Javascript frameworks). A Shiny project can be deployed using Docker or Kubernetes.
+
+[Documentation for Shiny.](https://shiny.posit.co/)
+
+```{r eval=FALSE}
+# install.packages("shiny")
+library(shiny)
+library(randomForest)
+library(ggplot2)
+
+ui <- fluidPage(
+  titlePanel("Random Forest OOB Simulator"),
+  sidebarLayout(
+    sidebarPanel(
+      selectInput("dataset", "Choose Dataset",
+                  choices = c("iris", "mtcars", "Titanic")),
+      strong("Dependent variable:"),
+      textOutput("targetVar"),
+      strong("Problem type:"),
+      textOutput("problemType"),
+      numericInput("ntree", "Number of Trees (ntree)", value = 100, min = 1),
+      numericInput("mtry", "mtry", value = 2, min = 1),
+      numericInput("nodesize", "Node Size", value = 1, min = 1),
+      numericInput("maxnodes", "Max Nodes", value = 30, min = 1),
+      checkboxInput("replace", "Bootstrap Sampling (replace)", TRUE),
+      checkboxInput("importance", "Calculate Importance", TRUE),
+      actionButton("run", "Run Model")
+    ),
+    mainPanel(
+      verbatimTextOutput("structure"),
+      tableOutput("history"),
+      verbatimTextOutput("metrics"),
+      plotOutput("oobPlot"),
+      plotOutput("importancePlot")
+    )
+  )
+)
+
+server <- function(input, output, session) {
+
+  output$targetVar <- renderText({
+    switch(input$dataset,
+           "iris" = "Species",
+           "mtcars" = "cyl",
+           "Titanic" = "Survived")
+  })
+  
+  output$problemType <- renderText({
+    "Classification"
+  })
+  
+  results <- reactiveVal(data.frame())
+  
+  get_data <- reactive({
+    switch(input$dataset,
+           "iris" = iris,
+           "mtcars" = transform(mtcars, cyl = as.factor(cyl)),
+           "Titanic" = {
+             data(Titanic)
+             df <- as.data.frame(Titanic)
+             df <- df[rep(1:nrow(df), df$Freq), ]
+             df$Freq <- NULL
+             df$Survived <- as.factor(df$Survived)
+             df
+           })
+  })
+  
+  get_formula <- reactive({
+    switch(input$dataset,
+           "iris" = Species ~ ., 
+           "mtcars" = cyl ~ ., 
+           "Titanic" = Survived ~ .)
+  })
+  
+  # Always show structure
+  output$structure <- renderPrint({
+    str(get_data())
+  })
+  
+  # Dynamic mtry constraint
+  observe({
+    df <- get_data()
+    max_mtry <- ncol(df) - 1
+    
+    updateNumericInput(session, "mtry",
+                       max = max_mtry,
+                       value = min(input$mtry, max_mtry))
+  })
+  
+  observeEvent(input$run, {
+    set.seed(123)
+    
+    df <- na.omit(get_data())
+    formula <- get_formula()
+    
+    num_features <- ncol(df) - 1
+    
+    rf_model <- withCallingHandlers(
+      randomForest(
+        formula,
+        data = df,   
+        ntree = input$ntree,
+        mtry = input$mtry,
+        nodesize = input$nodesize,
+        maxnodes = input$maxnodes,
+        replace = input$replace,
+        importance = input$importance
+      )
+    )
+    
+    oob_error <- as.numeric(tail(rf_model$err.rate[, "OOB"], 1))
+    accuracy <- 1 - oob_error
+    
+    results(rbind(results(), data.frame(
+      dataset = input$dataset,
+      ntree = input$ntree,
+      mtry = input$mtry,
+      nodesize = input$nodesize,
+      maxnodes = input$maxnodes,
+      replace = input$replace,
+      importance = input$importance,
+      OOB_Error = round(oob_error, 4),
+      Accuracy = round(accuracy, 4)
+    )))
+    
+    output$metrics <- renderPrint({
+      print(rf_model)
+      cat("\nFinal OOB Error:", oob_error)
+      cat("\nAccuracy:", accuracy)
+      cat("\n\nOOB Confusion Matrix:\n")
+      print(rf_model$confusion)
+    })
+    
+    output$oobPlot <- renderPlot({
+      err <- data.frame(
+        Trees = 1:nrow(rf_model$err.rate),
+        OOB_Error = rf_model$err.rate[, "OOB"]
+      )
+      
+      ggplot(err, aes(x = Trees, y = OOB_Error)) +
+        geom_line(color = "red") +
+        ggtitle(paste("OOB Error vs Trees -", input$dataset)) +
+        xlab("Number of Trees") +
+        ylab("OOB Error")
+    })
+    
+    output$importancePlot <- renderPlot({
+      if (input$importance) {
+        varImpPlot(rf_model)
+      }
+    })
+  })
+  
+  output$history <- renderTable({
+    results()
+  })
+}
+
+shinyApp(ui = ui, server = server)
+```
+
+This code creates the dummy server listening on the localhost and the port shiny gives to the session. In the browser, you have to use the http protocol (i.e. open it in the incognito mode a take care you are using the http instead of the https) otherwise your app will not work.
+
+![http in the incognito mode](http_mode.jpg)
+
+To make this a functioning server app we need the virtual machine running docker. First, we will "freeze" the environment using the renv package. Do this in the app folder (see in the Dockerization part).
+
+```{r eval=FALSE}
+#install.packages("renv")
+library(renv)
+renv::init()
+# renv::snapshot() will update the renv.lock file that contains the enviroment.
+```
+
+## Dockerization
+
+We have to make file structure like this:
+
+lr_app\
+- app folder named app\
+- - application_script.R\
+- Dockerfile\
+\
+You have to make this structure, e.g. you have to create the folder app and copy there the application script. You will run the script from this place and run renv::init. All the necessary files and folder will be created in the right place then. the app folder will contain the renv.lock file and the renv folder (plus files created by the RStudio such as RData, .Rhistory and .Rprofile).
+
+We prepare a Dockerfile in its simplest form. The structure of the Dockerfile will look like this:
+
+```{bash eval=FALSE}
+#!/bin/bash
+
+# Install base image for shiny
+FROM rocker/shiny:4.6.2
+
+# Install necessarry libs into linux distribution. May vary according to your distro.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libuv1-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy app files into your container
+WORKDIR /app
+COPY app/ ./
+
+# Install packages into R.
+RUN Rscript -e 'install.packages("renv")' && \
+    Rscript -e 'renv::restore()'
+
+# Expose Shiny server port
+EXPOSE 3838
+
+# Start Shiny app
+CMD ["R", "-e", "shiny::runApp('/app', host = '0.0.0.0', port = 3838)"]
+
+
+```
+
+The FROM part is the instruction for docker to use the rocker/shiny image from the dockerhub. This image is made for the shiny applications.
+
+Sometimes this process is not an easy one and more dependencies should be used. However, the rocker/shiny image from dockerhub is satisfactory in this case. For more read the official docker documentation. [^2]
+
+[^2]: [The official Docker documentation.](https://docs.docker.com/)
+
+## Going live
+
+You have to copy the filesystem to your virtual machine with the docker installed. To copy the filesystem to the virtual machine, use the scp or rsync command. If you use the openstack VM at the FIIT faculty, the syntax is like this:
+
+```         
+scp -i <path to the key>/<keyfile.pem> -r <file> user@ip:/<path to the destination folder>
+
+rsync -avzP virtual_machine.zip -e "ssh -i ~/.ssh/sliacky.pem" ubuntu@147.175.151.12:/home/ubuntu
+```
+
+You will run the Dockerfile to build the image and then run the container.
+
+```{bash eval=FALSE}
+#creating the container
+sudo docker build -t random-forest-simulator .
+```
+
+When the container created, you have to use a few commands to make this container run. The container has the CONTAINER ID and the IMAGE. You can use first three numbers from the id or the image name (as in our example).
+
+```{bash eval=FALSE}
+# Run docker container. Flag -d runs it in detached mode, -p maps exposed port to external port you will be used in browser. 80 is default, no need to write it into url.
+
+sudo docker run -d -p 80:3838 random-forest-simulator
+```
+
+This will start the docker container and map the output of the container to port 80 (the port 3838 was assigned in the Dockerfile). You then run the application in your browser using http protocol. You do not have to write port:80 since it is used automatically.
+
+## Summary
+
+1.  create your machine learning model
+
+2.  make your model interactive using Shiny
+
+3.  dockerize your Shiny app using docker and renv
+
+4.  run your app on the virtual machine
+
+5.  access the app in the browser
+
+As you see, the R language in cooperation with the Shiny framework and Docker offers you the endless possibilities for creating your data science apps. The R attitude is "quick and dirty" and the focus is being laid upon speed and easiness when developing solutions.
