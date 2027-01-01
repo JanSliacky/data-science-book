@@ -1,6 +1,6 @@
 ---
 title: "Data Science Book"
-author: "Jan Sliacky"
+author: "PhDr. Jan Sliacky, PhD."
 site: bookdown::bookdown_site
 documentclass: book
 url: https://JanSliacky.github.io/data-science-book/

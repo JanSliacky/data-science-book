@@ -1,0 +1,654 @@
+---
+output:
+  pdf_document:
+    toc: no
+  html_document:
+    toc: yes
+    toc_float: yes
+    highlight: kate
+    toc_depth: 4
+---
+
+# Math behind Logistic Regression
+
+Welcome to The Elements of Statistical Learning!
+
+This tutorial explains the mathematics behind binary logistic regression, maximum likelihood, cross-entropy, and gradient descent. The course loosely follows the book *An Introduction to Statistical Learning with Applications in R*[^1].
+
+[^1]: James, Gareth, Daniela Witten, Trevor Hastie, and Robert Tibshirani. 2021. *An Introduction to Statistical Learning: With Applications in R*. 2nd ed. New York: Springer (<https://www.statlearning.com/>).
+
+The following changelog records document versions and updates.
+
+| Author | Last Edit | Type | Description |
+|:-----------------|:-----------------|:-----------------|:-----------------|
+| Jan Sliacky | 22-10-2026 | Document creation | Created for English study programme Artificial Intelligence\@FIIT STU |
+
+## Learning Objectives
+
+After completing this tutorial, you should be able to:
+
+- express a binary logistic regression model mathematically;
+- distinguish probability, odds, and log-odds;
+- calculate predictions with the sigmoid function;
+- write the Bernoulli likelihood and negative log-likelihood;
+- derive the logistic regression gradient;
+- train a logistic regression model with gradient descent; and
+- fit and interpret the model with `glm()` in R.
+
+## Motivation
+
+Linear regression predicts an unrestricted numeric value. It is therefore unsuitable when the response has only two outcomes, such as pass/fail or yes/no: a fitted line can produce values below zero or above one. Logistic regression instead models the probability of the outcome coded as $1$.
+
+We will use the same small dataset throughout the tutorial. Here, $x$ is the number of practice sessions and $y$ indicates whether a student passed a short quiz.
+
+```{r setup, message=FALSE, warning=FALSE, include=FALSE}
+quiz_data <- data.frame(
+  sessions = 0:5,
+  passed = c(0, 0, 1, 0, 1, 1)
+)
+
+quiz_data
+```
+
+The response is binary: $y_i=1$ means pass and $y_i=0$ means fail. The observations overlap, so practice sessions are informative but do not determine the result perfectly.
+
+```{r observed-data, fig.width=7, fig.height=4.5}
+plot(
+  quiz_data$sessions,
+  quiz_data$passed,
+  pch = 19,
+  xlab = "Practice sessions (x)",
+  ylab = "Passed quiz (y)",
+  main = "A small binary classification dataset",
+  xlim = c(-0.5, 5.5),
+  ylim = c(-0.1, 1.1),
+  yaxt = "n"
+)
+axis(2, at = c(0, 1), labels = c("Fail (0)", "Pass (1)"), las = 1)
+```
+
+## The Logistic Regression Model
+
+### From a Line to a Probability
+
+Logistic regression first forms a linear score, also called the **linear predictor**:
+
+$$
+z_i = \beta_0+\beta_1x_i.
+$$
+
+It then converts this unrestricted score to a probability with the logistic sigmoid function:
+
+$$
+\hat{p}_i=P(Y_i=1\mid x_i)
+=\sigma(z_i)
+=\frac{1}{1+e^{-z_i}}
+=\frac{1}{1+e^{-(\beta_0+\beta_1x_i)}}.
+$$
+
+No matter what value $z_i$ has, $0<\sigma(z_i)<1$. Thus, every prediction is a valid probability.
+
+| Symbol | Meaning |
+|:---|:---|
+| $x_i$ | Predictor value for observation $i$ |
+| $y_i$ | Observed binary response, either $0$ or $1$ |
+| $z_i$ | Linear predictor or score |
+| $\hat{p}_i$ | Predicted probability that $y_i=1$ |
+| $\beta_0$ | Intercept on the log-odds scale |
+| $\beta_1$ | Change in log-odds for one additional unit of $x$ |
+
+### Simple Example: Making a Probability Prediction
+
+Consider the candidate model
+
+$$
+z=-1+0.8x.
+$$
+
+For a student with $x=3$ sessions, first calculate the linear score and then apply the sigmoid:
+
+$$
+\begin{aligned}
+z &= -1+0.8(3)=1.4, \\
+\hat{p} &= \frac{1}{1+e^{-1.4}}\\
+&\approx 0.8022.
+\end{aligned}
+$$
+
+The model assigns approximately an $80.22\%$ probability of passing. A common classification rule predicts class $1$ when $\hat p\geq0.5$ and class $0$ otherwise.
+
+```{r first-prediction}
+beta_0 <- -1
+beta_1 <- 0.8
+x <- 3
+
+z <- beta_0 + beta_1 * x
+p_hat <- plogis(z)
+c(linear_score = z, probability = p_hat, predicted_class = p_hat >= 0.5)
+```
+
+### The Shape of the Sigmoid Function
+
+Large negative scores produce probabilities close to zero, while large positive scores produce probabilities close to one. At $z=0$, the probability is exactly $0.5$.
+
+```{r sigmoid-plot, fig.width=7, fig.height=4.5}
+z_values <- seq(-6, 6, length.out = 300)
+plot(
+  z_values, plogis(z_values),
+  type = "l",
+  lwd = 2,
+  col = "steelblue",
+  xlab = "Linear score z",
+  ylab = "Probability sigma(z)",
+  main = "The logistic sigmoid function"
+)
+abline(h = 0.5, v = 0, lty = 2, col = "gray50")
+```
+
+## Odds and Log-Odds
+
+A probability is often easier to model after transforming it. The **odds** of an event with probability $p$ are
+
+$$
+\operatorname{odds}(p)=\frac{p}{1-p}.
+$$
+
+For $p=0.8$, the odds are $0.8/0.2=4$. This means that the event is four times as likely to occur as not to occur.
+
+Taking the natural logarithm of the odds gives the **logit** or **log-odds**:
+
+$$
+\operatorname{logit}(p)=\log\left(\frac{p}{1-p}\right).
+$$
+
+Logistic regression makes this quantity linear:
+
+$$
+\log\left(\frac{p_i}{1-p_i}\right)=\beta_0+\beta_1x_i.
+$$
+
+Solving this equation for $p_i$ gives the sigmoid formula. The algebra is:
+
+$$
+\begin{aligned}
+\log\left(\frac{p_i}{1-p_i}\right)&=z_i, \\
+\frac{p_i}{1-p_i}&=e^{z_i}, \\
+p_i&=e^{z_i}(1-p_i), \\
+p_i(1+e^{z_i})&=e^{z_i}, \\
+p_i&=\frac{e^{z_i}}{1+e^{z_i}}
+=\frac{1}{1+e^{-z_i}}.
+\end{aligned}
+$$
+
+### Interpreting a Coefficient with an Odds Ratio
+
+Increasing $x$ by one changes the log-odds by $\beta_1$. On the odds scale, it multiplies the odds by
+
+$$
+\exp(\beta_1).
+$$
+
+For the candidate model above, $\exp(0.8)\approx2.23$. Each additional practice session multiplies the odds of passing by about $2.23$, holding other predictors fixed. This does **not** mean that probability increases by $2.23$ or by $223$ percentage points; the change in probability depends on the starting probability.
+
+```{r odds-ratio}
+exp(beta_1)
+```
+
+## Why Least Squares Is Not Used
+
+For binary responses, residuals and squared-error loss do not have the convenient normal-error interpretation used by linear regression. More importantly, a linear model can predict invalid values. For example, the line $-0.2+0.3x$ gives $-0.2$ when $x=0$ and $1.3$ when $x=5$.
+
+Logistic regression assumes instead that, conditional on $x_i$,
+
+$$
+Y_i\sim\operatorname{Bernoulli}(p_i),
+$$
+
+where $P(Y_i=1)=p_i$ and $P(Y_i=0)=1-p_i$. The model parameters are chosen by **maximum likelihood**.
+
+## Likelihood and Cross-Entropy Loss
+
+### Likelihood for One Observation
+
+The Bernoulli probability mass function can express both possible outcomes in one formula:
+
+$$
+P(Y_i=y_i)=p_i^{y_i}(1-p_i)^{1-y_i}.
+$$
+
+When $y_i=1$, this is $p_i$. When $y_i=0$, it is $1-p_i$.
+
+For example, if a student passed and the model assigned $p_i=0.8$, the probability assigned to the observed outcome is $0.8$. If the student failed, it is $0.2$. A good model assigns high probability to what actually happened.
+
+### Likelihood for All Observations
+
+Assuming observations are conditionally independent, multiply their probabilities:
+
+$$
+L(\boldsymbol{\beta})=
+\prod_{i=1}^{n}p_i^{y_i}(1-p_i)^{1-y_i}.
+$$
+
+Products of many small probabilities are inconvenient, so we maximize the log-likelihood instead. Because logarithm is strictly increasing, it has the same maximizing coefficients:
+
+$$
+\ell(\boldsymbol{\beta})=
+\sum_{i=1}^{n}\left[y_i\log(p_i)+(1-y_i)\log(1-p_i)\right].
+$$
+
+Optimization routines usually minimize the negative average log-likelihood, called **binary cross-entropy** or **log loss**:
+
+$$
+J(\boldsymbol{\beta})=-\frac{1}{n}
+\sum_{i=1}^{n}\left[y_i\log(p_i)+(1-y_i)\log(1-p_i)\right].
+$$
+
+The loss strongly penalizes confident incorrect predictions. If $y_i=1$ but $p_i$ is close to zero, then $-\log(p_i)$ is very large.
+
+```{r cross-entropy-example}
+binary_cross_entropy <- function(y, p) {
+  # Clipping avoids log(0) from finite-precision calculations.
+  p <- pmin(pmax(p, 1e-15), 1 - 1e-15)
+  -mean(y * log(p) + (1 - y) * log(1 - p))
+}
+
+c(
+  correct_confident = binary_cross_entropy(1, 0.95),
+  incorrect_confident = binary_cross_entropy(1, 0.05)
+)
+```
+
+### Baseline Model
+
+With $\beta_0=0$ and $\beta_1=0$, every score is zero and every predicted probability is $0.5$. Its cross-entropy is $-\log(0.5)\approx0.6931$ for every observation, regardless of class.
+
+```{r baseline-loss}
+x <- quiz_data$sessions
+y <- quiz_data$passed
+baseline_probability <- plogis(rep(0, length(y)))
+binary_cross_entropy(y, baseline_probability)
+```
+
+## Deriving the Gradient
+
+Unlike simple linear regression, logistic regression has no general closed-form solution for the coefficients. We use an iterative optimizer. The key result is that the gradient has a form very similar to the linear-regression gradient.
+
+### Derivative of the Sigmoid
+
+Let $p=\sigma(z)=(1+e^{-z})^{-1}$. By the chain rule,
+
+$$
+\begin{aligned}
+\frac{dp}{dz}
+&=-(1+e^{-z})^{-2}(-e^{-z})\\
+&=\frac{e^{-z}}{(1+e^{-z})^2}\\
+&=\frac{1}{1+e^{-z}}\left(1-\frac{1}{1+e^{-z}}\right)\\
+&=p(1-p).
+\end{aligned}
+$$
+
+### Gradient for One Coefficient
+
+For one observation, let
+
+$$
+j_i=-\left[y_i\log(p_i)+(1-y_i)\log(1-p_i)\right].
+$$
+
+Differentiate with respect to the score $z_i$:
+
+$$
+\begin{aligned}
+\frac{\partial j_i}{\partial z_i}
+&=-\left[\frac{y_i}{p_i}\frac{\partial p_i}{\partial z_i}
+-\frac{1-y_i}{1-p_i}\frac{\partial p_i}{\partial z_i}\right]\\
+&=-\left[\frac{y_i}{p_i}p_i(1-p_i)
+-\frac{1-y_i}{1-p_i}p_i(1-p_i)\right]\\
+&=-\left[y_i(1-p_i)-(1-y_i)p_i\right]\\
+&=p_i-y_i.
+\end{aligned}
+$$
+
+For the intercept, $\partial z_i/\partial\beta_0=1$. For the slope, $\partial z_i/\partial\beta_1=x_i$. Therefore, the average-loss gradients are
+
+$$
+\frac{\partial J}{\partial\beta_0}=
+\frac{1}{n}\sum_{i=1}^{n}(p_i-y_i)
+$$
+
+and
+
+$$
+\frac{\partial J}{\partial\beta_1}=
+\frac{1}{n}\sum_{i=1}^{n}(p_i-y_i)x_i.
+$$
+
+The term $p_i-y_i$ is the probability-scale prediction error. It has the same appearance as the linear-regression error, but $p_i$ is produced by the sigmoid and the loss is cross-entropy rather than squared error.
+
+## Gradient Descent
+
+At every iteration, subtract a fraction of the gradient from each coefficient:
+
+$$
+\beta_0\leftarrow\beta_0-\alpha\frac{\partial J}{\partial\beta_0},
+\qquad
+\beta_1\leftarrow\beta_1-\alpha\frac{\partial J}{\partial\beta_1}.
+$$
+
+The positive number $\alpha$ is the learning rate. As in linear regression, calculate both gradients from the current coefficients before updating either one.
+
+### One Gradient Descent Step by Hand
+
+Start at $\beta_0=0$, $\beta_1=0$, with $\alpha=0.5$. The model assigns $p_i=0.5$ to all six observations. Since $y=(0,0,1,0,1,1)$,
+
+$$
+p-y=(0.5,0.5,-0.5,0.5,-0.5,-0.5).
+$$
+
+The intercept gradient is
+
+$$
+\frac{\partial J}{\partial\beta_0}
+=\frac{0.5+0.5-0.5+0.5-0.5-0.5}{6}=0.
+$$
+
+The slope gradient is
+
+$$
+\begin{aligned}
+\frac{\partial J}{\partial\beta_1}
+&=\frac{(0.5)(0)+(0.5)(1)+(-0.5)(2)+(0.5)(3)+(-0.5)(4)+(-0.5)(5)}{6}\\
+&=-\frac{3.5}{6}\approx-0.5833.
+\end{aligned}
+$$
+
+Thus, after the simultaneous update,
+
+$$
+\beta_0=0,
+\qquad
+\beta_1=0-0.5(-0.5833)\approx0.2917.
+$$
+
+```{r one-gradient-step}
+beta_0 <- 0
+beta_1 <- 0
+alpha <- 0.5
+
+probability <- plogis(beta_0 + beta_1 * x)
+probability_error <- probability - y
+loss_before <- binary_cross_entropy(y, probability)
+
+gradient_0 <- mean(probability_error)
+gradient_1 <- mean(probability_error * x)
+
+beta_0 <- beta_0 - alpha * gradient_0
+beta_1 <- beta_1 - alpha * gradient_1
+loss_after <- binary_cross_entropy(y, plogis(beta_0 + beta_1 * x))
+
+c(
+  beta_0 = beta_0,
+  beta_1 = beta_1,
+  loss_before = loss_before,
+  loss_after = loss_after
+)
+```
+
+### Training with Repeated Updates
+
+The following function implements batch gradient descent. It saves the coefficients and loss at every iteration so that the optimization can be inspected.
+
+```{r gradient-descent-function}
+logistic_gradient_descent <- function(x, y, alpha = 0.2, iterations = 5000) {
+  beta_0 <- 0
+  beta_1 <- 0
+
+  history <- data.frame(
+    iteration = 0:iterations,
+    beta_0 = numeric(iterations + 1),
+    beta_1 = numeric(iterations + 1),
+    loss = numeric(iterations + 1)
+  )
+
+  for (iteration in 0:iterations) {
+    probability <- plogis(beta_0 + beta_1 * x)
+    history[iteration + 1, c("beta_0", "beta_1", "loss")] <- c(
+      beta_0, beta_1, binary_cross_entropy(y, probability)
+    )
+
+    if (iteration < iterations) {
+      probability_error <- probability - y
+      gradient_0 <- mean(probability_error)
+      gradient_1 <- mean(probability_error * x)
+
+      beta_0 <- beta_0 - alpha * gradient_0
+      beta_1 <- beta_1 - alpha * gradient_1
+    }
+  }
+
+  list(beta_0 = beta_0, beta_1 = beta_1, history = history)
+}
+
+gd_fit <- logistic_gradient_descent(x, y)
+c(intercept = gd_fit$beta_0, sessions = gd_fit$beta_1)
+```
+
+```{r convergence-plot, fig.width=7, fig.height=4.5}
+plot(
+  gd_fit$history$iteration,
+  gd_fit$history$loss,
+  type = "l",
+  lwd = 2,
+  col = "steelblue",
+  xlab = "Iteration",
+  ylab = "Cross-entropy loss",
+  main = "Logistic gradient descent convergence"
+)
+```
+
+The loss decreases quickly at first and then levels off as the gradient approaches zero. Logistic loss is convex for this model, so a finite optimum has no competing local minima.
+
+## Verifying the Result with `glm()`
+
+R fits logistic regression with `glm()` and `family = binomial`. The default link for a binomial model is the logit link.
+
+```{r glm-verification}
+glm_fit <- glm(passed ~ sessions, data = quiz_data, family = binomial())
+
+rbind(
+  gradient_descent = c(gd_fit$beta_0, gd_fit$beta_1),
+  glm = unname(coef(glm_fit))
+)
+```
+
+`glm()` normally uses iteratively reweighted least squares, a Newton-type method, rather than ordinary gradient descent. Both methods maximize the same log-likelihood and therefore reach the same coefficient estimates up to numerical tolerance.
+
+### Plotting the Fitted Probability Curve
+
+```{r fitted-curve, fig.width=7, fig.height=4.5}
+grid <- seq(-0.5, 5.5, length.out = 300)
+fitted_probability <- predict(glm_fit, newdata = data.frame(sessions = grid), type = "response")
+
+plot(
+  quiz_data$sessions,
+  quiz_data$passed,
+  pch = 19,
+  xlab = "Practice sessions",
+  ylab = "Probability of passing",
+  main = "Fitted logistic regression curve",
+  xlim = c(-0.5, 5.5),
+  ylim = c(-0.1, 1.1),
+  yaxt = "n"
+)
+axis(2, at = c(0, 0.5, 1), labels = c("0", "0.5", "1"), las = 1)
+lines(grid, fitted_probability, col = "steelblue", lwd = 2)
+abline(h = 0.5, lty = 2, col = "gray50")
+```
+
+## Classification and a Confusion Matrix
+
+Probabilities must be converted to classes only when a decision is required. With a threshold of $0.5$,
+
+$$
+\hat y_i=
+\begin{cases}
+1, & \hat p_i\geq0.5, \\
+0, & \hat p_i<0.5.
+\end{cases}
+$$
+
+The threshold depends on the application. For a medical screening test, missing a true positive may be much more costly than a false positive, so a threshold below $0.5$ may be appropriate.
+
+```{r classification}
+quiz_data$probability <- predict(glm_fit, type = "response")
+quiz_data$predicted_class <- as.integer(quiz_data$probability >= 0.5)
+
+confusion_matrix <- table(
+  observed = quiz_data$passed,
+  predicted = quiz_data$predicted_class
+)
+
+quiz_data
+confusion_matrix
+```
+
+Accuracy is the proportion of correct classifications:
+
+$$
+\operatorname{Accuracy}=
+\frac{\operatorname{TP}+\operatorname{TN}}
+{\operatorname{TP}+\operatorname{TN}+\operatorname{FP}+\operatorname{FN}}.
+$$
+
+For imbalanced classes, accuracy can be misleading. Sensitivity, specificity, precision, recall, ROC curves, and calibration should be considered according to the decision problem.
+
+## Matrix View and Multiple Predictors
+
+With $q$ predictors, place a leading column of ones and all predictor columns into the design matrix $\mathbf X$. The linear predictor and probability vector are
+
+$$
+\mathbf z=\mathbf X\boldsymbol\beta,
+\qquad
+\mathbf p=\sigma(\mathbf X\boldsymbol\beta),
+$$
+
+where the sigmoid is applied element by element. The gradient of the average negative log-likelihood is
+
+$$
+\nabla J(\boldsymbol\beta)=
+\frac{1}{n}\mathbf X^T(\mathbf p-\mathbf y).
+$$
+
+This is the direct generalization of the two scalar gradients. Unlike linear regression, setting this gradient to zero does not yield a closed-form formula for $\hat{\boldsymbol\beta}$ because $\mathbf p$ itself depends nonlinearly on $\boldsymbol\beta$.
+
+```{r matrix-gradient}
+X <- cbind(intercept = 1, sessions = x)
+beta <- c(0, 0)
+p <- plogis(drop(X %*% beta))
+
+drop(crossprod(X, p - y) / length(y))
+```
+
+## Assumptions and Practical Issues
+
+Logistic regression is a statistical model, not merely an optimizer. Useful inference and reliable predictions require attention to these issues:
+
+- **independence:** observations should be independent after accounting for predictors;
+- **binary response:** the outcome is coded consistently as $0$ and $1$;
+- **linearity in the logit:** continuous predictors have a linear relationship with log-odds, not necessarily with probability;
+- **no severe multicollinearity:** highly correlated predictors make individual coefficient estimates unstable;
+- **sufficient information:** very small samples and rare outcomes produce uncertain estimates; and
+- **no complete separation:** a predictor combination must not perfectly divide the two classes.
+
+Complete separation deserves special attention. If every observation on one side of a boundary has $y=0$ and every observation on the other has $y=1$, the likelihood keeps improving as some coefficients tend to infinity. Standard `glm()` estimates then do not exist as finite values. Collecting more overlapping data or using penalized logistic regression can address this problem.
+
+## Interpreting `summary(glm())`
+
+```{r glm-summary}
+summary(glm_fit)
+```
+
+The model formula `passed ~ sessions` means that `passed` is the binary response and `sessions` is the predictor. The coefficient table is on the log-odds scale.
+
+| Output variable | Meaning |
+|:---|:---|
+| `Estimate` | Estimated change in log-odds associated with the predictor. |
+| `Std. Error` | Estimated uncertainty of the coefficient. |
+| `z value` | Coefficient divided by its standard error. |
+| `Pr(>|z|)` | Approximate two-sided p-value for testing whether a coefficient is zero. |
+| `Null deviance` | Lack of fit of an intercept-only model. |
+| `Residual deviance` | Lack of fit after including the predictors. Smaller values indicate improved in-sample fit. |
+| `AIC` | A likelihood-based measure that penalizes additional parameters; lower is preferred when comparing models fit to the same data. |
+
+Exponentiate a slope coefficient to obtain its odds ratio:
+
+```{r coefficient-interpretation}
+odds_ratio <- exp(coef(glm_fit)["sessions"])
+odds_ratio
+```
+
+The small example is intended to show the calculation, not to support strong statistical conclusions. Its coefficient estimates and p-values are highly uncertain because it contains only six observations.
+
+## Choosing a Learning Rate
+
+The learning rate controls how far gradient descent moves on each iteration. A small value converges slowly. A suitable value decreases loss smoothly. A value that is too large can make loss oscillate or increase.
+
+```{r learning-rates, fig.width=7, fig.height=4.5}
+slow_fit <- logistic_gradient_descent(x, y, alpha = 0.02, iterations = 300)
+steady_fit <- logistic_gradient_descent(x, y, alpha = 0.2, iterations = 300)
+
+plot(
+  slow_fit$history$iteration,
+  slow_fit$history$loss,
+  type = "l",
+  lwd = 2,
+  col = "darkorange",
+  xlab = "Iteration",
+  ylab = "Cross-entropy loss",
+  main = "Effect of the learning rate"
+)
+lines(steady_fit$history$iteration, steady_fit$history$loss, lwd = 2, col = "steelblue")
+legend(
+  "topright",
+  legend = c("alpha = 0.02", "alpha = 0.2"),
+  col = c("darkorange", "steelblue"),
+  lty = 1,
+  lwd = 2,
+  bty = "n"
+)
+```
+
+Standardizing continuous predictors often makes it easier to select one learning rate when predictors have very different scales.
+
+## Learning by Doing
+
+**Task 1:** For $z=-2+0.7x$, calculate $z$, the probability, odds, and log-odds when $x=4$. Verify the probability in R with `plogis()`.
+
+**Task 2:** Starting from $\beta_0=0$ and $\beta_1=0$, perform one gradient descent update by hand with $\alpha=0.2$ using `quiz_data`.
+
+**Task 3:** Change the classification threshold from $0.5$ to $0.3$ and $0.7$. Recalculate the confusion matrix. Which errors become more common at each threshold?
+
+**Task 4:** Fit `glm(passed ~ sessions, family = binomial(), data = quiz_data)`. Interpret `exp(coef(glm_fit)["sessions"])` without describing it as a direct change in probability.
+
+**Task 5:** Create a dataset in which all students with at most two sessions fail and all others pass. Fit a logistic model and explain the warning or unusually large coefficient estimates.
+
+## Summary
+
+Binary logistic regression predicts the probability of class $1$ by applying the sigmoid function to a linear predictor:
+
+$$
+\hat p=\frac{1}{1+e^{-(\beta_0+\beta_1x)}}.
+$$
+
+The model is linear in log-odds, not in probability. It is estimated by maximizing the Bernoulli likelihood, or equivalently minimizing cross-entropy loss. For gradient descent, the complete cycle is:
+
+1. initialize the coefficients;
+2. calculate linear scores and sigmoid probabilities;
+3. calculate probability errors $p_i-y_i$;
+4. calculate the gradient;
+5. update all coefficients simultaneously; and
+6. repeat until the loss changes very little or a chosen iteration limit is reached.
+
+Unlike simple linear regression, logistic regression has no general algebraic solution for its coefficients. Nevertheless, the gradient has the compact form $n^{-1}\mathbf X^T(\mathbf p-\mathbf y)$, which makes the model both mathematically transparent and practical to optimize.
+
+## Footnotes

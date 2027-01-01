@@ -1,0 +1,1418 @@
+---
+output:
+  pdf_document:
+    toc: no
+  html_document:
+    toc: yes
+    toc_float: yes
+    highlight: kate
+    toc_depth: 4
+---
+
+# Math behind Linear Regression
+
+Welcome to The Elements of Statistical Learning!
+
+This tutorial from the ESL course explains the mathematics behind simple linear regression, least squares, and gradient descent. The course loosely follows the book *An Introduction to Statistical Learning with Applications in R*[^1].
+
+[^1]: James, Gareth, Daniela Witten, Trevor Hastie, and Robert Tibshirani. 2021. *An Introduction to Statistical Learning: With Applications in R*. 2nd ed. New York: Springer (<https://www.statlearning.com/>).
+
+The following changelog records document versions and updates.
+
+| Author | Last Edit | Type | Description |
+|:-----------------|:-----------------|:-----------------|:-----------------|
+| Jan Sliacky | 12-10-2026 | Document creation | Created for English study programme Artificial Intelligence\@FIIT STU |
+
+## Learning Objectives
+
+After completing this tutorial, you should be able to:
+
+- express a linear regression model mathematically;
+- distinguish an observed value, a prediction, and a residual;
+- calculate the sum of squared errors and mean squared error;
+- derive the least-squares coefficients for simple linear regression;
+- derive the gradient of the linear regression cost function;
+- update model parameters using gradient descent; and
+- implement and verify these calculations in R.
+
+## Motivation
+
+Linear regression predicts a numeric response by fitting a straight line to observed data. R can fit this line with one call to `lm()`, but understanding the calculation behind that call is important. It reveals what the algorithm minimizes, why large errors receive more weight, and how an optimization algorithm learns the line's intercept and slope.
+
+We will use the same small dataset throughout the tutorial. Suppose that $x$ is the number of hours studied and $y$ is a test score measured on a simplified scale.
+
+```{r setup, message=FALSE, warning=FALSE, include=FALSE}
+study_data <- data.frame(
+  hours = c(1, 2, 3),
+  score = c(2, 3, 5)
+)
+
+study_data
+```
+
+The dataset contains the three points $(1,2)$, $(2,3)$, and $(3,5)$. They do not lie exactly on one straight line, so any fitted line must make at least a small error.
+
+```{r observed-data, fig.width=7, fig.height=4.5}
+plot(
+  study_data$hours,
+  study_data$score,
+  pch = 19,
+  xlab = "Hours studied (x)",
+  ylab = "Test score (y)",
+  main = "A small regression dataset",
+  xlim = c(0, 4),
+  ylim = c(0, 6)
+)
+```
+
+## The Linear Regression Model
+
+### From a Point to a Line
+
+For one input variable, simple linear regression represents the predicted response as
+
+$$
+\hat{y}_i = \beta_0 + \beta_1 x_i.
+$$
+
+The symbols have the following meanings:
+
+| Symbol      | Meaning                                                  |
+|:------------|:---------------------------------------------------------|
+| $x_i$       | Input value for observation $i$                          |
+| $y_i$       | Observed response for observation $i$                    |
+| $\hat{y}_i$ | Response predicted by the line for observation $i$       |
+| $\beta_0$   | Intercept: predicted value when $x=0$                    |
+| $\beta_1$   | Slope: predicted change in $y$ when $x$ increases by one |
+
+The hat in $\hat{y}$ means *estimated* or *predicted*. The observed $y_i$ is data, while $\hat{y}_i$ is produced by the model.
+
+### Simple Example: Making a Prediction
+
+Consider the candidate line
+
+$$
+\hat{y} = 1 + 1x.
+$$
+
+Here, $\beta_0=1$ and $\beta_1=1$. For a student who studies for $x=3$ hours, the prediction is calculated in two steps:
+
+$$
+\begin{aligned}
+\hat{y} &= \beta_0 + \beta_1x \\
+        &= 1 + 1(3) \\
+        &= 4.
+\end{aligned}
+$$
+
+The observed score at $x=3$ is $y=5$, whereas the line predicts $\hat{y}=4$.
+
+```{r first-prediction, message=TRUE, warning=FALSE, include=FALSE}
+beta_0 <- 1
+beta_1 <- 1
+x <- 3
+
+y_hat <- beta_0 + beta_1 * x
+y_hat
+```
+
+## Residuals: Measuring Individual Errors
+
+A **residual** is the signed vertical distance between an observed point and the fitted line:
+
+$$
+e_i = y_i - \hat{y}_i.
+$$
+
+Substituting the regression equation gives
+
+$$
+e_i = y_i - (\beta_0 + \beta_1x_i).
+$$
+
+For the third observation and the candidate line $\hat{y}=1+x$,
+
+$$
+\begin{aligned}
+e_3 &= y_3 - \hat{y}_3 \\
+    &= 5 - 4 \\
+    &= 1.
+\end{aligned}
+$$
+
+A positive residual means that the point lies above the line. A negative residual means that the point lies below the line. A zero residual means that the prediction is exact.
+
+### Simple Example: Residuals for All Points
+
+Apply the candidate line to all three observations:
+
+| $i$ | $x_i$ | $y_i$ | $\hat{y}_i=1+x_i$ | $e_i=y_i-\hat{y}_i$ |
+|:---:|:-----:|:-----:|:-----------------:|:-------------------:|
+|  1  |   1   |   2   |         2         |          0          |
+|  2  |   2   |   3   |         3         |          0          |
+|  3  |   3   |   5   |         4         |          1          |
+
+The same calculation can be performed on entire vectors in R.
+
+```{r residuals}
+study_data$prediction <- beta_0 + beta_1 * study_data$hours
+study_data$residual <- study_data$score - study_data$prediction
+
+study_data
+```
+
+## Least Squares Error
+
+We need one number that summarizes how well a line fits all observations. Simply adding residuals is unsuitable because positive and negative residuals can cancel. Squaring each residual solves this problem and penalizes larger errors more strongly.
+
+### Sum of Squared Errors
+
+The **sum of squared errors** (SSE), also called the residual sum of squares (RSS), is
+
+$$
+\operatorname{SSE}(\beta_0,\beta_1)
+= \sum_{i=1}^{n} e_i^2
+= \sum_{i=1}^{n}\left[y_i-(\beta_0+\beta_1x_i)\right]^2.
+$$
+
+For the candidate line $\hat{y}=1+x$, the residuals are $0$, $0$, and $1$. Therefore,
+
+$$
+\begin{aligned}
+\operatorname{SSE} &= 0^2+0^2+1^2 \\
+                    &= 1.
+\end{aligned}
+$$
+
+```{r sse-example, message=FALSE,warning=FALSE, include=FALSE}
+squared_errors <- study_data$residual^2
+sse <- sum(squared_errors)
+
+squared_errors
+sse
+```
+
+### Mean Squared Error
+
+The **mean squared error** (MSE) divides the SSE by the number of observations:
+
+$$
+\operatorname{MSE}(\beta_0,\beta_1)
+= \frac{1}{n}\sum_{i=1}^{n}\left[y_i-(\beta_0+\beta_1x_i)\right]^2.
+$$
+
+There are $n=3$ observations in our example, so
+
+$$
+\operatorname{MSE} = \frac{1}{3}=0.\overline{3}.
+$$
+
+```{r mse-example, message=FALSE,warning=FALSE, include=FALSE}
+mse <- mean(study_data$residual^2)
+mse
+```
+
+When training with gradient descent, it is conventional to use the cost function
+
+$$
+J(\beta_0,\beta_1)
+= \frac{1}{2n}\sum_{i=1}^{n}
+\left(\hat{y}_i-y_i\right)^2.
+$$
+
+This is one half of the MSE. The factor $1/2$ does not change which line minimizes the function; it only cancels the factor $2$ that appears when squared errors are differentiated. For our candidate line,
+
+$$
+J(1,1)=\frac{1}{2(3)}(1)=\frac{1}{6}\approx 0.1667.
+$$
+
+```{r cost-example, message=FALSE,warning=FALSE, include=FALSE}
+cost <- sse / (2 * nrow(study_data))
+cost
+```
+
+> SSE, MSE, and $J$ differ only by positive constant factors when they are calculated on the same data. Consequently, they have the same minimizing values of $\beta_0$ and $\beta_1$.
+
+------------------------------------------------------------------------
+
+## OK, but how to find optimal line?
+
+### Finding the Least-Squares Line Algebraically
+
+The least-squares line is the line whose coefficients minimize the SSE. For simple linear regression, its slope and intercept have closed-form solutions:
+
+$$
+\hat{\beta}_1 =
+\frac{\sum_{i=1}^{n}(x_i-\bar{x})(y_i-\bar{y})}
+{\sum_{i=1}^{n}(x_i-\bar{x})^2}
+$$
+
+and
+
+$$
+\hat{\beta}_0 = \bar{y}-\hat{\beta}_1\bar{x}.
+$$
+
+As you see, this is simply division of Covariance by Variance. Here, $\bar{x}$ and $\bar{y}$ are the sample means. A hat over a coefficient denotes its estimated value.
+
+### Step 1: Calculate the Means
+
+For $x=(1,2,3)$,
+
+$$
+\bar{x}=\frac{1+2+3}{3}=2.
+$$
+
+For $y=(2,3,5)$,
+
+$$
+\bar{y}=\frac{2+3+5}{3}=\frac{10}{3}.
+$$
+
+### Step 2: Centre the Observations
+
+Subtract the corresponding mean from every value:
+
+| $i$ | $x_i$ | $y_i$ | $x_i-\bar{x}$ | $y_i-\bar{y}$ |
+|:---:|:-----:|:-----:|:-------------:|:-------------:|
+|  1  |   1   |   2   |     $-1$      |    $-4/3$     |
+|  2  |   2   |   3   |      $0$      |    $-1/3$     |
+|  3  |   3   |   5   |      $1$      |     $5/3$     |
+
+### Step 3: Calculate the Slope
+
+First calculate the numerator:
+
+$$
+\begin{aligned}
+\sum_{i=1}^{3}(x_i-\bar{x})(y_i-\bar{y})
+&=(-1)(-4/3)+(0)(-1/3)+(1)(5/3) \\
+&=3.
+\end{aligned}
+$$
+
+Then calculate the denominator:
+
+$$
+\begin{aligned}
+\sum_{i=1}^{3}(x_i-\bar{x})^2
+&=(-1)^2+0^2+1^2 \\
+&=2.
+\end{aligned}
+$$
+
+Divide the numerator by the denominator:
+
+$$
+\hat{\beta}_1=\frac{3}{2}=1.5.
+$$
+
+### Step 4: Calculate the Intercept
+
+Substitute the slope and means into the intercept formula:
+
+$$
+\begin{aligned}
+\hat{\beta}_0
+&=\bar{y}-\hat{\beta}_1\bar{x} \\
+&=\frac{10}{3}-\frac{3}{2}(2) \\
+&=\frac{1}{3}.
+\end{aligned}
+$$
+
+The least-squares line is therefore
+
+$$
+\boxed{\hat{y}=\frac{1}{3}+\frac{3}{2}x}.
+$$
+
+```{r closed-form-coefficients, message=FALSE,warning=FALSE}
+x <- study_data$hours
+y <- study_data$score
+
+x_bar <- mean(x)
+y_bar <- mean(y)
+
+beta_1_closed <- sum((x - x_bar) * (y - y_bar)) /
+  sum((x - x_bar)^2)
+beta_0_closed <- y_bar - beta_1_closed * x_bar
+
+c(intercept = beta_0_closed, slope = beta_1_closed)
+```
+
+### Step 5: Check the New Error
+
+The fitted values are
+
+$$
+\begin{aligned}
+\hat{y}_1 &= \frac{1}{3}+\frac{3}{2}(1)=\frac{11}{6}, \\
+\hat{y}_2 &= \frac{1}{3}+\frac{3}{2}(2)=\frac{10}{3}, \\
+\hat{y}_3 &= \frac{1}{3}+\frac{3}{2}(3)=\frac{29}{6}.
+\end{aligned}
+$$
+
+The corresponding residuals are
+
+$$
+\left(2-\frac{11}{6},\ 3-\frac{10}{3},\ 5-\frac{29}{6}\right)
+=\left(\frac{1}{6},-\frac{1}{3},\frac{1}{6}\right).
+$$
+
+Therefore,
+
+$$
+\begin{aligned}
+\operatorname{SSE}
+&=\left(\frac{1}{6}\right)^2+
+  \left(-\frac{1}{3}\right)^2+
+  \left(\frac{1}{6}\right)^2 \\
+&=\frac{1}{6}\approx 0.1667.
+\end{aligned}
+$$
+
+This is smaller than the SSE of $1$ obtained for our first candidate line.
+
+```{r fitted-line, fig.width=7, fig.height=4.5}
+least_squares_prediction <- beta_0_closed + beta_1_closed * x
+least_squares_residual <- y - least_squares_prediction
+
+sum(least_squares_residual^2)
+
+plot(
+  x, y,
+  pch = 19,
+  xlab = "Hours studied (x)",
+  ylab = "Test score (y)",
+  main = "The least-squares regression line",
+  xlim = c(0, 4),
+  ylim = c(0, 6)
+)
+abline(a = beta_0_closed, b = beta_1_closed, col = "steelblue", lwd = 2)
+segments(
+  x0 = x,
+  y0 = least_squares_prediction,
+  x1 = x,
+  y1 = y,
+  col = "firebrick",
+  lty = 2
+)
+legend(
+  "topleft",
+  legend = c("Observed data", "Least-squares line", "Residuals"),
+  col = c("black", "steelblue", "firebrick"),
+  pch = c(19, NA, NA),
+  lty = c(NA, 1, 2),
+  bty = "n"
+)
+```
+
+### Why the algebraic formula will not be handy?
+
+The formula become much more complicated when counting with more coefficients.
+
+$$
+\hat{\beta}_j =
+\frac{\operatorname{Cov}(X_j, Y)}
+     {\operatorname{Var}(X_j)},
+\qquad j = 1, 2, 3, 4, 5
+$$
+
+$$
+\hat{\alpha}_j =
+\bar{Y} - \hat{\beta}_j \bar{X}_j,
+\qquad j = 1, 2, 3, 4, 5
+$$
+
+$$
+\hat{\boldsymbol{\beta}} =
+(\mathbf{X}^{\mathsf{T}}\mathbf{X})^{-1}
+\mathbf{X}^{\mathsf{T}}\mathbf{y}
+$$
+
+## What about using derivation and gradient descent?
+
+The formulas can be derived directly from the sum of squared errors. Write the SSE as a function of the two unknown coefficients:
+
+$$
+S(\beta_0,\beta_1)=
+\sum_{i=1}^{n}(y_i-\beta_0-\beta_1x_i)^2.
+$$
+
+We seek the values of $\beta_0$ and $\beta_1$ at which this function is smallest. A differentiable function can have an interior minimum only where all its first partial derivatives are zero. The two equations obtained this way are called the **normal equations**.
+
+### Step 1: Differentiate with Respect to the Intercept
+
+For one observation, define
+
+$$
+u_i=y_i-\beta_0-\beta_1x_i.
+$$
+
+Its squared error is $u_i^2$. By the chain rule,
+
+$$
+\frac{\partial u_i^2}{\partial\beta_0}
+=2u_i\frac{\partial u_i}{\partial\beta_0}
+=2u_i(-1).
+$$
+
+Applying this calculation to every observation gives
+
+$$
+\begin{aligned}
+\frac{\partial S}{\partial\beta_0}
+&=\sum_{i=1}^{n}2(y_i-\beta_0-\beta_1x_i)(-1) \\
+&=-2\sum_{i=1}^{n}(y_i-\beta_0-\beta_1x_i).
+\end{aligned}
+$$
+
+Set the derivative equal to zero. Dividing both sides by $-2$ does not change the equation:
+
+$$
+\sum_{i=1}^{n}(y_i-\beta_0-\beta_1x_i)=0.
+$$
+
+Now distribute the sum across the three terms. Because $\beta_0$ is constant for all observations, adding it $n$ times gives $n\beta_0$:
+
+$$
+\sum_{i=1}^{n}y_i-n\beta_0-
+\beta_1\sum_{i=1}^{n}x_i=0.
+$$
+
+Move the two coefficient terms to the right-hand side:
+
+$$
+n\beta_0+\beta_1\sum_{i=1}^{n}x_i
+=\sum_{i=1}^{n}y_i.
+\tag{1}
+$$
+
+Equation (1) is the first normal equation. Divide it by $n$:
+
+$$
+\beta_0+\beta_1\frac{1}{n}\sum_{i=1}^{n}x_i
+=\frac{1}{n}\sum_{i=1}^{n}y_i.
+$$
+
+Use the definitions $\bar{x}=n^{-1}\sum x_i$ and $\bar{y}=n^{-1}\sum y_i$:
+
+$$
+\beta_0+\beta_1\bar{x}=\bar{y}.
+$$
+
+Finally, isolate the intercept:
+
+$$
+\beta_0=\bar{y}-\beta_1\bar{x}.
+\tag{2}
+$$
+
+Equation (2) says that the fitted line passes through the point $(\bar{x},\bar{y})$. Once the slope is known, the intercept is fixed. In our example, the fitted line passes through $(2,10/3)$ because
+
+$$
+\frac{1}{3}+\frac{3}{2}(2)=\frac{10}{3}.
+$$
+
+### Step 2: Differentiate with Respect to the Slope
+
+For the slope, the inner derivative is
+
+$$
+\frac{\partial u_i}{\partial\beta_1}=-x_i.
+$$
+
+The chain rule therefore gives
+
+$$
+\begin{aligned}
+\frac{\partial S}{\partial\beta_1}
+&=\sum_{i=1}^{n}2(y_i-\beta_0-\beta_1x_i)(-x_i) \\
+&=-2\sum_{i=1}^{n}x_i(y_i-\beta_0-\beta_1x_i).
+\end{aligned}
+$$
+
+Set this derivative equal to zero and divide by $-2$:
+
+$$
+\sum_{i=1}^{n}x_i(y_i-\beta_0-\beta_1x_i)=0.
+$$
+
+Distribute $x_i$ and the summation:
+
+$$
+\sum_{i=1}^{n}x_iy_i
+-\beta_0\sum_{i=1}^{n}x_i
+-\beta_1\sum_{i=1}^{n}x_i^2=0.
+$$
+
+Rearrange to obtain the second normal equation:
+
+$$
+\beta_0\sum_{i=1}^{n}x_i
++\beta_1\sum_{i=1}^{n}x_i^2
+=\sum_{i=1}^{n}x_iy_i.
+\tag{3}
+$$
+
+### Step 3: Eliminate the Intercept
+
+Substitute Equation (2), $\beta_0=\bar{y}-\beta_1\bar{x}$, into Equation (3):
+
+$$
+(\bar{y}-\beta_1\bar{x})\sum x_i
++\beta_1\sum x_i^2
+=\sum x_iy_i.
+$$
+
+Since $\sum x_i=n\bar{x}$, this becomes
+
+$$
+n\bar{x}\bar{y}-n\beta_1\bar{x}^2
++\beta_1\sum x_i^2
+=\sum x_iy_i.
+$$
+
+Move the term $n\bar{x}\bar{y}$ to the right and factor $\beta_1$ on the left:
+
+$$
+\beta_1\left(\sum x_i^2-n\bar{x}^2\right)
+=\sum x_iy_i-n\bar{x}\bar{y}.
+$$
+
+Provided that the $x_i$ values are not all equal, the term in parentheses is positive and we can divide by it:
+
+$$
+\hat{\beta}_1=
+\frac{\sum x_iy_i-n\bar{x}\bar{y}}
+{\sum x_i^2-n\bar{x}^2}.
+\tag{4}
+$$
+
+### Step 4: Express the Slope with Centred Values
+
+The numerator of Equation (4) can be rewritten by expanding a centred cross-product:
+
+$$
+\begin{aligned}
+\sum (x_i-\bar{x})(y_i-\bar{y})
+&=\sum(x_iy_i-x_i\bar{y}-\bar{x}y_i+\bar{x}\bar{y}) \\
+&=\sum x_iy_i-\bar{y}\sum x_i
+-\bar{x}\sum y_i+n\bar{x}\bar{y} \\
+&=\sum x_iy_i-n\bar{x}\bar{y}
+-n\bar{x}\bar{y}+n\bar{x}\bar{y} \\
+&=\sum x_iy_i-n\bar{x}\bar{y}.
+\end{aligned}
+$$
+
+Likewise, expand the centred sum of squares in the denominator:
+
+$$
+\begin{aligned}
+\sum (x_i-\bar{x})^2
+&=\sum(x_i^2-2x_i\bar{x}+\bar{x}^2) \\
+&=\sum x_i^2-2\bar{x}\sum x_i+n\bar{x}^2 \\
+&=\sum x_i^2-2n\bar{x}^2+n\bar{x}^2 \\
+&=\sum x_i^2-n\bar{x}^2.
+\end{aligned}
+$$
+
+Substituting these two identities into Equation (4) gives the familiar slope formula:
+
+$$
+\hat{\beta}_1=
+\frac{\sum_{i=1}^{n}(x_i-\bar{x})(y_i-\bar{y})}
+{\sum_{i=1}^{n}(x_i-\bar{x})^2}.
+\tag{5}
+$$
+
+The intercept then follows from Equation (2):
+
+$$
+\hat{\beta}_0=\bar{y}-\hat{\beta}_1\bar{x}.
+\tag{6}
+$$
+
+### Step 5: Substitute the Example Values
+
+For our three observations,
+
+$$
+\begin{aligned}
+n&=3, & \sum x_i&=6, & \sum y_i&=10, \\
+\sum x_i^2&=14, & \sum x_iy_i&=23, &
+\bar{x}&=2, & \bar{y}&=\frac{10}{3}.
+\end{aligned}
+$$
+
+Equation (4) gives
+
+$$
+\begin{aligned}
+\hat{\beta}_1
+&=\frac{23-3(2)(10/3)}{14-3(2^2)} \\
+&=\frac{23-20}{14-12} \\
+&=\frac{3}{2}.
+\end{aligned}
+$$
+
+Equation (6) then gives
+
+$$
+\begin{aligned}
+\hat{\beta}_0
+&=\frac{10}{3}-\frac{3}{2}(2) \\
+&=\frac{10}{3}-3 \\
+&=\frac{1}{3}.
+\end{aligned}
+$$
+
+This reproduces the least-squares line $\hat{y}=1/3+(3/2)x$.
+
+### Step 6: Show That the Stationary Point Is a Minimum
+
+Setting derivatives to zero only identifies a stationary point. To confirm that it is a minimum, inspect the Hessian matrix of second derivatives:
+
+$$
+\mathbf{H}=
+2\begin{bmatrix}
+n & \sum x_i \\
+\sum x_i & \sum x_i^2
+\end{bmatrix}.
+$$
+
+For any vector $\mathbf{v}=(a,b)^T$,
+
+$$
+\mathbf{v}^T\mathbf{H}\mathbf{v}
+=2\sum_{i=1}^{n}(a+bx_i)^2\geq0.
+$$
+
+Thus, the SSE is a convex function of the coefficients. If the $x_i$ values are not all identical, the expression is zero only when $a=b=0$, so the Hessian is positive definite. The stationary point is then the unique global minimum. Our example uses three different $x$ values, so its least-squares solution is unique.
+
+## Gradient Descent
+
+The closed-form solution is convenient for simple linear regression. However, many machine-learning models do not have such a direct solution. **Gradient descent** is a general iterative algorithm that moves parameters in the direction that decreases a cost function.
+
+Imagine the cost $J(\beta_0,\beta_1)$ as a bowl-shaped surface. The gradient points in the direction of steepest increase. Moving in the opposite direction therefore moves downhill.
+
+### The Cost Function
+
+We use
+
+$$
+J(\beta_0,\beta_1)=
+\frac{1}{2n}\sum_{i=1}^{n}
+(\beta_0+\beta_1x_i-y_i)^2.
+$$
+
+Define the prediction error used inside this formula as
+
+$$
+r_i=\hat{y}_i-y_i.
+$$
+
+Notice that $r_i=-e_i$. This sign convention is useful when differentiating, but squaring means that $r_i^2=e_i^2$.
+
+### Deriving the Gradient
+
+Let
+
+$$
+r_i=\beta_0+\beta_1x_i-y_i.
+$$
+
+The contribution of observation $i$ to the cost is $r_i^2/(2n)$. Its intercept derivative is
+
+$$
+\begin{aligned}
+\frac{\partial}{\partial\beta_0}
+\left(\frac{r_i^2}{2n}\right)
+&=\frac{1}{2n}(2r_i)
+\frac{\partial r_i}{\partial\beta_0} \\
+&=\frac{1}{2n}(2r_i)(1) \\
+&=\frac{r_i}{n}.
+\end{aligned}
+$$
+
+Summing the contributions from all observations gives
+
+$$
+\begin{aligned}
+\frac{\partial J}{\partial\beta_0}
+&=\frac{1}{2n}\sum_{i=1}^{n}
+2(\beta_0+\beta_1x_i-y_i)(1) \\
+&=\frac{1}{n}\sum_{i=1}^{n}(\hat{y}_i-y_i) \\
+&=\frac{1}{n}\sum_{i=1}^{n}r_i.
+\end{aligned}
+$$
+
+For the slope, $\partial r_i/\partial\beta_1=x_i$. Therefore, one observation contributes
+
+$$
+\begin{aligned}
+\frac{\partial}{\partial\beta_1}
+\left(\frac{r_i^2}{2n}\right)
+&=\frac{1}{2n}(2r_i)
+\frac{\partial r_i}{\partial\beta_1} \\
+&=\frac{r_ix_i}{n}.
+\end{aligned}
+$$
+
+Summing again gives
+
+$$
+\begin{aligned}
+\frac{\partial J}{\partial\beta_1}
+&=\frac{1}{2n}\sum_{i=1}^{n}
+2(\beta_0+\beta_1x_i-y_i)x_i \\
+&=\frac{1}{n}\sum_{i=1}^{n}(\hat{y}_i-y_i)x_i \\
+&=\frac{1}{n}\sum_{i=1}^{n}r_ix_i.
+\end{aligned}
+$$
+
+Together, the two partial derivatives form the gradient vector:
+
+$$
+\nabla J=
+\begin{bmatrix}
+\frac{\partial J}{\partial\beta_0} \\
+\frac{\partial J}{\partial\beta_1}
+\end{bmatrix}.
+$$
+
+### The Update Rule
+
+At every iteration, subtract a fraction of the gradient from each parameter:
+
+$$
+\beta_0 \leftarrow \beta_0-\alpha
+\frac{\partial J}{\partial\beta_0},
+$$
+
+$$
+\beta_1 \leftarrow \beta_1-\alpha
+\frac{\partial J}{\partial\beta_1}.
+$$
+
+The positive number $\alpha$ is the **learning rate**. A very small learning rate produces slow progress, while a learning rate that is too large can overshoot the minimum or cause divergence.
+
+Both derivatives must be calculated from the same current pair $(\beta_0,\beta_1)$ before either coefficient is changed. The updates are simultaneous. Updating $\beta_0$ first and then using its new value to calculate the slope gradient would no longer be the gradient descent rule derived above.
+
+## One Gradient Descent Step by Hand
+
+Start with
+
+$$
+\beta_0=0,\qquad \beta_1=0,\qquad \alpha=0.1.
+$$
+
+### Step 1: Make Predictions
+
+Because both parameters are zero,
+
+$$
+\hat{y}_i=0+0x_i=0
+$$
+
+for every observation. The predictions are therefore $(0,0,0)$.
+
+### Step 2: Calculate Prediction Errors
+
+Using $r_i=\hat{y}_i-y_i$,
+
+$$
+r=(0-2,\ 0-3,\ 0-5)=(-2,-3,-5).
+$$
+
+### Step 3: Calculate Both Partial Derivatives
+
+The intercept derivative is the mean prediction error:
+
+$$
+\begin{aligned}
+\frac{\partial J}{\partial\beta_0}
+&=\frac{-2-3-5}{3} \\
+&=-\frac{10}{3}.
+\end{aligned}
+$$
+
+The slope derivative is the mean product of prediction error and input:
+
+$$
+\begin{aligned}
+\frac{\partial J}{\partial\beta_1}
+&=\frac{(-2)(1)+(-3)(2)+(-5)(3)}{3} \\
+&=-\frac{23}{3}.
+\end{aligned}
+$$
+
+Both derivatives are negative, so subtracting them increases both parameters.
+
+### Step 4: Update the Parameters
+
+For the intercept,
+
+$$
+\begin{aligned}
+\beta_0
+&\leftarrow 0-0.1\left(-\frac{10}{3}\right) \\
+&=\frac{1}{3}\approx0.3333.
+\end{aligned}
+$$
+
+For the slope,
+
+$$
+\begin{aligned}
+\beta_1
+&\leftarrow 0-0.1\left(-\frac{23}{3}\right) \\
+&=\frac{23}{30}\approx0.7667.
+\end{aligned}
+$$
+
+After one iteration, the line is approximately
+
+$$
+\hat{y}=0.3333+0.7667x.
+$$
+
+### Step 5: Verify That the Cost Decreased
+
+At the initial parameters, the cost is
+
+$$
+J(0,0)=\frac{(-2)^2+(-3)^2+(-5)^2}{2(3)}
+=\frac{38}{6}\approx6.3333.
+$$
+
+After one update, the predictions are $(1.1,1.8667,2.6333)$ and the cost is approximately $1.2824$. One gradient step has substantially reduced the error.
+
+```{r one-gradient-step}
+beta_0 <- 0
+beta_1 <- 0
+alpha <- 0.1
+n <- length(y)
+
+prediction <- beta_0 + beta_1 * x
+prediction_error <- prediction - y
+cost_before <- sum(prediction_error^2) / (2 * n)
+
+gradient_0 <- mean(prediction_error)
+gradient_1 <- mean(prediction_error * x)
+
+beta_0 <- beta_0 - alpha * gradient_0
+beta_1 <- beta_1 - alpha * gradient_1
+
+new_prediction <- beta_0 + beta_1 * x
+cost_after <- sum((new_prediction - y)^2) / (2 * n)
+
+c(
+  beta_0 = beta_0,
+  beta_1 = beta_1,
+  cost_before = cost_before,
+  cost_after = cost_after
+)
+```
+
+## Training the Model with Repeated Updates
+
+One update improves the line, but does not yet reach the minimum. We repeat the same calculation many times. The following implementation stores the cost and coefficient values so that we can inspect the learning process.
+
+```{r gradient-descent-function}
+gradient_descent <- function(x, y, alpha = 0.1, iterations = 1000) {
+  beta_0 <- 0
+  beta_1 <- 0
+  n <- length(y)
+
+  history <- data.frame(
+    iteration = 0:iterations,
+    beta_0 = numeric(iterations + 1),
+    beta_1 = numeric(iterations + 1),
+    cost = numeric(iterations + 1)
+  )
+
+  initial_error <- beta_0 + beta_1 * x - y
+  history[1, c("beta_0", "beta_1", "cost")] <- c(
+    beta_0,
+    beta_1,
+    sum(initial_error^2) / (2 * n)
+  )
+
+  for (iteration in seq_len(iterations)) {
+    prediction <- beta_0 + beta_1 * x
+    prediction_error <- prediction - y
+
+    gradient_0 <- mean(prediction_error)
+    gradient_1 <- mean(prediction_error * x)
+
+    beta_0 <- beta_0 - alpha * gradient_0
+    beta_1 <- beta_1 - alpha * gradient_1
+
+    updated_error <- beta_0 + beta_1 * x - y
+    history[iteration + 1, c("beta_0", "beta_1", "cost")] <- c(
+      beta_0,
+      beta_1,
+      sum(updated_error^2) / (2 * n)
+    )
+  }
+
+  list(beta_0 = beta_0, beta_1 = beta_1, history = history)
+}
+
+gd_fit <- gradient_descent(x, y, alpha = 0.1, iterations = 2000)
+c(intercept = gd_fit$beta_0, slope = gd_fit$beta_1)
+```
+
+The result approaches $\hat{\beta}_0=1/3$ and $\hat{\beta}_1=3/2$, the same values obtained from the closed-form solution.
+
+```{r convergence-plot, fig.width=7, fig.height=4.5}
+plot(
+  gd_fit$history$iteration,
+  gd_fit$history$cost,
+  type = "l",
+  lwd = 2,
+  col = "steelblue",
+  xlab = "Iteration",
+  ylab = "Cost J",
+  main = "Gradient descent convergence"
+)
+```
+
+The steep drop at the beginning shows that early updates make large improvements. Later updates become smaller as the gradient approaches zero near the minimum.
+
+## Verifying the Result with `lm()`
+
+R's `lm()` function computes the least-squares coefficients directly.
+
+```{r lm-verification}
+lm_fit <- lm(score ~ hours, data = study_data)
+
+rbind(
+  closed_form = c(beta_0_closed, beta_1_closed),
+  gradient_descent = c(gd_fit$beta_0, gd_fit$beta_1),
+  lm = unname(coef(lm_fit))
+)
+```
+
+All three methods produce the same line, apart from the small numerical approximation left by stopping gradient descent after a finite number of iterations.
+
+## Matrix View and Multiple Predictors
+
+The same ideas extend to multiple linear regression. Place a column of ones and all predictor values into a design matrix $\mathbf{X}$, coefficients into $\boldsymbol{\beta}$, and responses into $\mathbf{y}$:
+
+$$
+\mathbf{X}=
+\begin{bmatrix}
+1 & x_1 \\
+1 & x_2 \\
+1 & x_3
+\end{bmatrix},
+\qquad
+\boldsymbol{\beta}=
+\begin{bmatrix}
+\beta_0 \\
+\beta_1
+\end{bmatrix},
+\qquad
+\mathbf{y}=
+\begin{bmatrix}
+y_1 \\
+y_2 \\
+y_3
+\end{bmatrix}.
+$$
+
+For our example,
+
+$$
+\mathbf{X}=
+\begin{bmatrix}
+1 & 1 \\
+1 & 2 \\
+1 & 3
+\end{bmatrix},
+\qquad
+\mathbf{y}=
+\begin{bmatrix}
+2 \\
+3 \\
+5
+\end{bmatrix}.
+$$
+
+All predictions can then be written compactly as
+
+$$
+\hat{\mathbf{y}}=\mathbf{X}\boldsymbol{\beta}.
+$$
+
+The cost function becomes
+
+$$
+J(\boldsymbol{\beta})=
+\frac{1}{2n}
+(\mathbf{X}\boldsymbol{\beta}-\mathbf{y})^T
+(\mathbf{X}\boldsymbol{\beta}-\mathbf{y}),
+$$
+
+To derive its gradient, first expand the matrix product:
+
+$$
+\begin{aligned}
+J(\boldsymbol{\beta})
+&=\frac{1}{2n}
+(\mathbf{X}\boldsymbol{\beta}-\mathbf{y})^T
+(\mathbf{X}\boldsymbol{\beta}-\mathbf{y}) \\
+&=\frac{1}{2n}
+(\boldsymbol{\beta}^T\mathbf{X}^T-\mathbf{y}^T)
+(\mathbf{X}\boldsymbol{\beta}-\mathbf{y}) \\
+&=\frac{1}{2n}\left(
+\boldsymbol{\beta}^T\mathbf{X}^T\mathbf{X}\boldsymbol{\beta}
+-\boldsymbol{\beta}^T\mathbf{X}^T\mathbf{y}
+-\mathbf{y}^T\mathbf{X}\boldsymbol{\beta}
++\mathbf{y}^T\mathbf{y}\right).
+\end{aligned}
+$$
+
+The two middle terms are equal because each is the transpose of the same scalar. Therefore,
+
+$$
+J(\boldsymbol{\beta})=
+\frac{1}{2n}\left(
+\boldsymbol{\beta}^T\mathbf{X}^T\mathbf{X}\boldsymbol{\beta}
+-2\boldsymbol{\beta}^T\mathbf{X}^T\mathbf{y}
++\mathbf{y}^T\mathbf{y}\right).
+$$
+
+Use the matrix derivative identities
+
+$$
+\nabla_{\boldsymbol{\beta}}
+(\boldsymbol{\beta}^T\mathbf{A}\boldsymbol{\beta})
+=2\mathbf{A}\boldsymbol{\beta}
+$$
+
+when $\mathbf{A}$ is symmetric, and
+
+$$
+\nabla_{\boldsymbol{\beta}}
+(\boldsymbol{\beta}^T\mathbf{c})=\mathbf{c}.
+$$
+
+Here, $\mathbf{X}^T\mathbf{X}$ is symmetric, while $\mathbf{y}^T\mathbf{y}$ is constant with respect to $\boldsymbol{\beta}$ and therefore has derivative zero. Consequently,
+
+$$
+\begin{aligned}
+\nabla J(\boldsymbol{\beta})
+&=\frac{1}{2n}\left(
+2\mathbf{X}^T\mathbf{X}\boldsymbol{\beta}
+-2\mathbf{X}^T\mathbf{y}\right) \\
+&=\frac{1}{n}\left(
+\mathbf{X}^T\mathbf{X}\boldsymbol{\beta}
+-\mathbf{X}^T\mathbf{y}\right) \\
+&=\frac{1}{n}\mathbf{X}^T
+(\mathbf{X}\boldsymbol{\beta}-\mathbf{y}).
+\end{aligned}
+$$
+
+The vector update performs all coefficient updates at once:
+
+$$
+\boldsymbol{\beta}\leftarrow
+\boldsymbol{\beta}-\alpha\nabla J(\boldsymbol{\beta}).
+$$
+
+### Simple Matrix Example
+
+At $\boldsymbol{\beta}=(0,0)^T$, the prediction-error vector is $(-2,-3,-5)^T$. Thus,
+
+$$
+\begin{aligned}
+\nabla J
+&=\frac{1}{3}
+\begin{bmatrix}
+1 & 1 & 1 \\
+1 & 2 & 3
+\end{bmatrix}
+\begin{bmatrix}
+-2 \\
+-3 \\
+-5
+\end{bmatrix} \\
+&=\frac{1}{3}
+\begin{bmatrix}
+-10 \\
+-23
+\end{bmatrix}.
+\end{aligned}
+$$
+
+These are exactly the two derivatives calculated by hand earlier.
+
+```{r matrix-example}
+X <- cbind(intercept = 1, hours = x)
+beta <- c(0, 0)
+
+gradient <- drop(crossprod(X, X %*% beta - y) / length(y))
+gradient
+```
+
+### Deriving the Matrix Closed-Form Solution
+
+At the least-squares minimum, set the gradient equal to the zero vector:
+
+$$
+\frac{1}{n}\mathbf{X}^T
+(\mathbf{X}\hat{\boldsymbol{\beta}}-\mathbf{y})
+=\mathbf{0}.
+$$
+
+Multiply by $n$ and distribute $\mathbf{X}^T$:
+
+$$
+\mathbf{X}^T\mathbf{X}\hat{\boldsymbol{\beta}}
+-\mathbf{X}^T\mathbf{y}=\mathbf{0}.
+$$
+
+Move the second term to the right-hand side:
+
+$$
+\mathbf{X}^T\mathbf{X}\hat{\boldsymbol{\beta}}
+=\mathbf{X}^T\mathbf{y}.
+\tag{7}
+$$
+
+Equation (7) is the matrix form of the normal equations. When $\mathbf{X}^T\mathbf{X}$ is invertible, multiply both sides by $(\mathbf{X}^T\mathbf{X})^{-1}$:
+
+$$
+\begin{aligned}
+(\mathbf{X}^T\mathbf{X})^{-1}
+(\mathbf{X}^T\mathbf{X})\hat{\boldsymbol{\beta}}
+&=(\mathbf{X}^T\mathbf{X})^{-1}\mathbf{X}^T\mathbf{y}, \\
+\mathbf{I}\hat{\boldsymbol{\beta}}
+&=(\mathbf{X}^T\mathbf{X})^{-1}\mathbf{X}^T\mathbf{y}, \\
+\hat{\boldsymbol{\beta}}
+&=(\mathbf{X}^T\mathbf{X})^{-1}\mathbf{X}^T\mathbf{y}.
+\end{aligned}
+$$
+
+For our data,
+
+$$
+\mathbf{X}^T\mathbf{X}=
+\begin{bmatrix}
+3 & 6 \\
+6 & 14
+\end{bmatrix},
+\qquad
+\mathbf{X}^T\mathbf{y}=
+\begin{bmatrix}
+10 \\
+23
+\end{bmatrix}.
+$$
+
+Thus, Equation (7) represents the two scalar equations
+
+$$
+\begin{aligned}
+3\beta_0+6\beta_1&=10, \\
+6\beta_0+14\beta_1&=23.
+\end{aligned}
+$$
+
+Multiply the first equation by $2$ to get $6\beta_0+12\beta_1=20$. Subtract it from the second equation:
+
+$$
+2\beta_1=3,
+$$
+
+so $\hat{\beta}_1=3/2$. Substitution into the first equation gives
+
+$$
+3\beta_0+6\left(\frac{3}{2}\right)=10,
+$$
+
+and therefore $\hat{\beta}_0=1/3$.
+
+In numerical software, solving the linear system in Equation (7) is generally preferred to explicitly calculating the inverse.
+
+```{r matrix-closed-form}
+beta_matrix <- solve(crossprod(X), crossprod(X, y))
+beta_matrix
+```
+
+For multiple predictors, additional columns are added to $\mathbf{X}$. The matrix gradient formula remains unchanged.
+
+## Choosing a Learning Rate
+
+The learning rate controls step size:
+
+- if $\alpha$ is too small, training converges slowly;
+- if $\alpha$ is appropriate, the cost decreases steadily; and
+- if $\alpha$ is too large, the cost may oscillate or increase.
+
+Predictors with very different scales can make one learning rate difficult to choose. Standardizing each predictor to have mean zero and standard deviation one often improves gradient descent. In our small example, $x$ already has a modest range, so $\alpha=0.1$ works well.
+
+```{r learning-rates, fig.width=7, fig.height=4.5}
+slow_fit <- gradient_descent(x, y, alpha = 0.01, iterations = 100)
+steady_fit <- gradient_descent(x, y, alpha = 0.1, iterations = 100)
+
+plot(
+  slow_fit$history$iteration,
+  slow_fit$history$cost,
+  type = "l",
+  lwd = 2,
+  col = "darkorange",
+  xlab = "Iteration",
+  ylab = "Cost J",
+  main = "Effect of the learning rate"
+)
+lines(
+  steady_fit$history$iteration,
+  steady_fit$history$cost,
+  lwd = 2,
+  col = "steelblue"
+)
+legend(
+  "topright",
+  legend = c("alpha = 0.01", "alpha = 0.1"),
+  col = c("darkorange", "steelblue"),
+  lty = 1,
+  lwd = 2,
+  bty = "n"
+)
+```
+
+## Assumptions and Interpretation
+
+Least squares always computes a best-fitting line when the problem is well defined, but reliable statistical inference requires additional assumptions. A common formulation is
+
+$$
+y_i=\beta_0+\beta_1x_i+\varepsilon_i,
+$$
+
+where $\varepsilon_i$ is random noise. The principal assumptions are:
+
+- **linearity:** the mean response is a linear function of the predictors;
+- **independence:** errors from different observations are independent;
+- **constant variance:** errors have approximately equal variance across fitted values;
+- **zero conditional mean:** $E(\varepsilon_i\mid x_i)=0$; and
+- **normality for classical small-sample inference:** errors are approximately normal when constructing the usual tests and confidence intervals.
+
+For example, if test scores rise rapidly for the first few hours but then reach a plateau, a straight line may be a poor description even if gradient descent successfully minimizes its cost. Optimization can find the best line; it cannot guarantee that a line is the right model.
+
+## Learning by Doing
+
+**Task 1:** For the line $\hat{y}=0.5+1.4x$, calculate all three predictions, residuals, SSE, MSE, and $J$. Verify your answers in R.
+
+**Task 2:** Starting from $\beta_0=1$ and $\beta_1=1$, perform one gradient descent update by hand with $\alpha=0.1$. Remember that the gradient uses $\hat{y}_i-y_i$, not $y_i-\hat{y}_i$.
+
+**Task 3:** Run `gradient_descent()` with learning rates $0.01$, $0.1$, and $0.4$. Plot their costs and explain the differences. What happens if you try an even larger value?
+
+**Task 4:** Add the point $(4,8)$ to `study_data`. Recalculate the closed-form coefficients and fit the model with gradient descent. Explain why both the slope and intercept change.
+
+**Task 5:** Explain in your own words why squaring residuals prevents cancellation and why this also makes observations with large errors more influential.
+
+## Summary
+
+Simple linear regression predicts values with the line
+
+$$
+\hat{y}=\beta_0+\beta_1x.
+$$
+
+The difference between an observation and its prediction is a residual. Least squares chooses the intercept and slope that minimize the sum of squared residuals. For one predictor, algebra gives a direct solution based on centred cross-products. Gradient descent reaches the same solution iteratively by calculating the cost gradient and repeatedly moving the coefficients in the opposite direction.
+
+The complete gradient descent cycle is:
+
+1.  initialize the coefficients;
+2.  calculate predictions;
+3.  calculate prediction errors;
+4.  calculate the gradient;
+5.  update all coefficients simultaneously; and
+6.  repeat until the cost changes very little or a chosen iteration limit is reached.
+
+Understanding these steps turns linear regression from a black-box function into a transparent mathematical and computational procedure.
+
+## Interpreting `summary(lm())`
+
+The `lm()` function fits the regression line, while `summary()` adds statistical information about the fit.
+
+```{r lm-summary}
+lm_fit <- lm(score ~ hours, data = study_data)
+summary(lm_fit)
+```
+
+Example output:
+
+``` text
+Call:
+lm(formula = score ~ hours, data = study_data)
+
+Residuals:
+       1        2        3
+ 0.16667 -0.33333  0.16667
+
+Coefficients:
+            Estimate Std. Error t value Pr(>|t|)
+(Intercept)   0.3333     0.6236   0.535    0.687
+hours         1.5000     0.2887   5.196    0.121
+
+Residual standard error: 0.4082 on 1 degrees of freedom
+Multiple R-squared: 0.9643, Adjusted R-squared: 0.9286
+F-statistic: 27 on 1 and 1 DF, p-value: 0.121
+```
+
+The `Call` section records the model formula. `score ~ hours` means that `score` is the response variable and `hours` is the predictor. For a model with $n$ observations and $q$ predictors (not counting the intercept), the residual degrees of freedom are
+
+$$
+\nu=n-q-1.
+$$
+
+Here, $n=3$ and $q=1$, so $\nu=1$.
+
+The `Residuals` are the observed scores minus the fitted scores:
+
+$$
+e_i=y_i-\hat{y}_i.
+$$
+
+For the three observations, they are $1/6$, $-1/3$, and $1/6$. Their sum is zero, as expected for a least-squares model with an intercept.
+
+The `Coefficients` table describes the fitted regression equation:
+
+$$
+\widehat{\text{score}}=0.3333+1.5000\cdot\text{hours}.
+$$
+
+| Output variable | Formula | Meaning |
+|:-----------------------|:-----------------------|:-----------------------|
+| `Estimate` | $\hat{\boldsymbol{\beta}}=(\mathbf{X}^{\mathsf{T}}\mathbf{X})^{-1}\mathbf{X}^{\mathsf{T}}\mathbf{y}$ | Estimated coefficient. The intercept is the predicted score for zero hours studied; `hours` is the predicted increase in score for one additional hour studied. |
+| `Std. Error` | $\operatorname{SE}(\hat{\beta}_j)=\sqrt{\widehat{\sigma}^2[(\mathbf{X}^{\mathsf{T}}\mathbf{X})^{-1}]_{jj}}$ | Estimated uncertainty of coefficient $\hat{\beta}_j$. Smaller values indicate more precise estimates. |
+| `t value` | $t_j=\hat{\beta}_j/\operatorname{SE}(\hat{\beta}_j)$ | Number of standard errors by which the estimate differs from zero. |
+| `Pr(>|t|)` | $2P(T_{\nu}\geq\lvert t_j\rvert)$ | Two-sided p-value for testing the null hypothesis $H_0:\beta_j=0$. |
+
+The estimate of residual variance used in the standard errors is
+
+$$
+\widehat{\sigma}^2=\frac{\operatorname{SSE}}{\nu}
+=\frac{\sum_{i=1}^{n}e_i^2}{n-q-1}.
+$$
+
+Here, the slope estimate is $1.5$: each additional hour studied is associated with an estimated increase of $1.5$ score units. The p-value for `hours` is relatively large because this example has only three observations, leaving just one residual degree of freedom. Therefore, the output is useful for demonstrating the calculation but is too small for reliable statistical inference.
+
+The remaining variables describe overall model fit:
+
+| Output variable | Formula | Meaning |
+|:-----------------------|:-----------------------|:-----------------------|
+| `Residual standard error` | $\widehat{\sigma}=\sqrt{\operatorname{SSE}/\nu}$ | Estimated standard deviation of the residuals. |
+| `Multiple R-squared` | $R^2=1-\operatorname{SSE}/\operatorname{TSS}$, where $\operatorname{TSS}=\sum_{i=1}^{n}(y_i-\bar{y})^2$ | Proportion of variation in `score` explained by the model. |
+| `Adjusted R-squared` | $1-(1-R^2)\frac{n-1}{n-q-1}$ | R-squared adjusted for the number of predictors. |
+| `F-statistic` | $F=\frac{(\operatorname{TSS}-\operatorname{SSE})/q}{\operatorname{SSE}/(n-q-1)}$ | Tests whether all slope coefficients are zero compared with an intercept-only model. |
+| `p-value` | $P(F_{q,\nu}\geq F)$ | Upper-tail probability for the F-statistic under the intercept-only null model. |
+
+For this fit, $R^2\approx0.9643$, so `hours` explains approximately $96.43\%$ of the variation in `score` in this three-point dataset.
+
+## Footnotes
