@@ -690,5 +690,3 @@ The weights and scores returned by `prcomp()` can differ in sign from the displa
 | 10 | $T_k=ZV_k$ | Obtain the reduced dataset |
 
 If you choose centering without standardization, replace $Z$ with $C$ throughout the covariance and projection calculations.
-
-## 
