@@ -12,12 +12,10 @@ Good luck!
 
 ## Contact
 
-![Jan Sliacky](images/jan_sliacky.jpg){width=200px}
+![**Jan Sliacky**](images/jan_sliacky.jpg){width=200px}
 
-**Jan Sliacky**  
 Email: [jan.sliacky@stuba.sk](mailto:jan.sliacky@stuba.sk)
 
-![Michal Kovac](images/michal_kovac.jpg){width=200px}
-
-**Michal Kovac**  
+![**Michal Kovac**](images/michal_kovac.jpg){width=200px}
+ 
 Email: [michal_kovac@stuba.sk](mailto:michal_kovac@stuba.sk)
