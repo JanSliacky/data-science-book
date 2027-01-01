@@ -11,6 +11,8 @@ output:
     toc_depth: 4
 ---
 
+# PCA step by step: a complete 5 × 4 example
+
 ```{r pca-setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, digits = 6)
 options(digits = 6)

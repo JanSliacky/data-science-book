@@ -10,11 +10,11 @@ output:
     toc: true
 ---
 
+# The example project workflow
+
 ```{r deployment-setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 ```
-
-## An example data science project workflow
 
 The R language (using the RStudio GUI) offers endless possibilities when working with the data. In this example, we will introduce you to the full workflow from loading the data to presenting the data in the tailor-made applicaton to client.
 
