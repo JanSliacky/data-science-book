@@ -9,3 +9,14 @@ This book is not a finished opus but a living organism. We will add, correct, de
 Enjoy all new knowledge here. Data science is a great area of human knowledge. You will learn it is not just a science. Manytimes it is a pure art.
 
 Good luck!
+
+## Contact
+
+![Jan Sliacky](images/jan-sliacky.jpg)
+
+**Jan Sliacky**  
+PhDr. Jan Sliacky, PhD. — FIIT STU  
+Email: [jan.sliacky@stuba.sk](mailto:jan.sliacky@stuba.sk)
+
+**Michal Kovac**  
+Email: [michal_kovac@stuba.sk](mailto:michal_kovac@stuba.sk)
