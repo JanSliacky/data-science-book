@@ -12,11 +12,12 @@ Good luck!
 
 ## Contact
 
-![Jan Sliacky](images/jan-sliacky.jpg)
+![Jan Sliacky](images/jan_sliacky.jpg)
 
 **Jan Sliacky**  
-PhDr. Jan Sliacky, PhD. — FIIT STU  
 Email: [jan.sliacky@stuba.sk](mailto:jan.sliacky@stuba.sk)
+
+![Michal Kovac](images/michal_kovac.jpg)
 
 **Michal Kovac**  
 Email: [michal_kovac@stuba.sk](mailto:michal_kovac@stuba.sk)
