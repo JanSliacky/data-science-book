@@ -640,3 +640,8 @@ The model is linear in log-odds, not in probability. It is estimated by maximizi
 Unlike simple linear regression, logistic regression has no general algebraic solution for its coefficients. Nevertheless, the gradient has the compact form $n^{-1}\mathbf X^T(\mathbf p-\mathbf y)$, which makes the model both mathematically transparent and practical to optimize.
 
 ## Footnotes
+
+## Changelog
+| Author | Last Edit | Document Changes | Details |
+|:---|:---|:---|:---|
+| Jan Sliacky | 01-01-2027 | Version 1 | - |

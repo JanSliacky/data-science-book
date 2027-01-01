@@ -1,0 +1,241 @@
+---
+output:
+  html_document:
+    toc: yes
+    toc_float: yes
+    highlight: kate
+    toc_depth: 4
+  pdf_document:
+    toc: yes
+---
+
+# Data Cleaning {#data-cleaning}
+
+## Learning objectives
+
+Suppose we have two measurements of ozone for the same day. One is 41 and the other is 410. Which one should we keep? Would your answer change if the second measurement were 42?
+
+By the end of this tutorial, you should be able to:
+
+1. define what one row represents and choose a suitable key;
+2. distinguish missing values, invalid entries and unusual observations;
+3. resolve duplicate records using evidence from the source;
+4. explain how deleting observations can change the question we answer; and
+5. implement a reproducible cleaning procedure and test its result.
+
+## The task and the data
+
+We want to study the relationship between weather and ozone concentration in New York. We will use the `airquality` dataset distributed with R. You can run all examples in a new R session. No additional data file is required.
+
+```{r cleaning-source}
+aq_source <- datasets::airquality
+str(aq_source)
+head(aq_source)
+```
+
+According to `?airquality`, ozone was measured at Roosevelt Island, solar radiation at Central Park, and wind and temperature at LaGuardia Airport. Each row combines measurements for **one calendar day** in 1973. It does not describe one simultaneous reading at a single station.
+
+Variable | Meaning | Unit
+:---|:---|:---
+Ozone | Mean ozone concentration between 1 p.m. and 3 p.m. | parts per billion
+Solar.R | Solar radiation between 8 a.m. and noon | Langleys
+Wind | Average wind speed at 7 a.m. and 10 a.m. | miles per hour
+Temp | Maximum daily temperature | degrees Fahrenheit
+Month, Day | Calendar month and day | integers
+
+### What is the key?
+
+A **key** is a combination of variables that identifies one observation. The day of the month is insufficient. May 1 and June 1 are different dates even though both have `Day = 1`.
+
+```{r cleaning-key}
+aq_source$date <- with(aq_source, as.Date(sprintf("1973-%02d-%02d", Month, Day)))
+stopifnot(!anyNA(aq_source$date), !anyDuplicated(aq_source$date))
+range(aq_source$date)
+```
+
+### Exercise 1. A second station
+
+Imagine that we add measurements from a second monitoring station for every day. Would two rows with the same date indicate a duplicate?
+
+**Suggested solution.** If the new unit is one station on one day, the key becomes the pair `station_id` and `date`. If we also record hourly measurements, we need the time as well. A duplicate depends on the meaning of the row.
+
+## A small data entry experiment
+
+We will introduce a few errors deliberately. This gives us a source against which we can check our decisions. The original R dataset does not contain these artificial errors.
+
+```{r cleaning-dirty-copy}
+aq_raw <- aq_source[c("date", "Ozone", "Solar.R", "Wind", "Temp")]
+aq_raw$Ozone <- as.character(aq_raw$Ozone)
+aq_raw$Ozone[1] <- " 41 "
+aq_raw$Ozone[5] <- "?"
+aq_raw$Ozone[2] <- "36 ppb"
+aq_raw$Wind[3] <- -12.6
+aq_raw <- rbind(aq_raw, aq_raw[4, ], transform(aq_raw[1, ], Ozone = "410"))
+aq_raw$record <- seq_len(nrow(aq_raw))
+aq_raw[c(1:5, 154:155), ]
+```
+
+The field `record` tells us where to look in the incoming file. It is not a measurement and should not become a predictor.
+
+### Step 1. Interpret the text before converting it
+
+A question mark means that a reading is unavailable in this example. The string `36 ppb` contains both a number and its unit. If we simply apply `as.numeric()`, both strings become missing. We lose a valid observation.
+
+```{r cleaning-parse}
+parse_ozone <- function(x) {
+  x <- trimws(x)
+  x[x %in% c("", "?", "NA")] <- NA_character_
+  x <- sub(" +ppb$", "", x)
+  bad <- !is.na(x) & !grepl("^[0-9]+([.][0-9]+)?$", x)
+  if (any(bad)) stop("Check ozone entries: ", paste(unique(x[bad]), collapse = ", "))
+  as.numeric(x)
+}
+aq_work <- aq_raw
+aq_work$Ozone <- parse_ozone(aq_raw$Ozone)
+head(aq_work)
+```
+
+Why not remove every non-numeric character? Consider `1.5`, `-5` and `<10`. Removing everything except digits gives 15, 5 and 10. All three conversions change the meaning of the measurement.
+
+### Step 2. Separate exact copies from conflicts
+
+```{r cleaning-duplicates}
+fields <- setdiff(names(aq_work), "record")
+copies <- duplicated(aq_work[fields])
+aq_work[copies, ]
+aq_unique <- aq_work[!copies, ]
+conflict <- duplicated(aq_unique$date) | duplicated(aq_unique$date, fromLast = TRUE)
+aq_unique[conflict, ]
+```
+
+The two May 4 records agree in every measured field. We retain one copy. The two May 1 records disagree. Keeping the first would happen to work here, but reversing the file order would change the result.
+
+### Exercise 2. Is averaging a reasonable compromise?
+
+Calculate the average of 41 and 410. What assumption would justify using that average?
+
+**Suggested solution.** The average is 225.5 ppb. Averaging might be appropriate for two equally reliable replicate measurements of the same quantity. In our experiment, one value is a transcription error. Averaging spreads the error into a new number that neither record reported.
+
+### Step 3. Check the original record
+
+A wind speed is a magnitude. A negative value is invalid under this definition. Applying the absolute value would assume that only the sign was entered incorrectly. Let us check the source instead.
+
+```{r cleaning-reconcile}
+source_row <- match(aq_unique$date, aq_source$date)
+stopifnot(!anyNA(source_row))
+reject <- conflict & aq_unique$Ozone != aq_source$Ozone[source_row]
+wind_bad <- which(aq_unique$Wind < 0)
+audit <- data.frame(
+  record = c(aq_work$record[copies], aq_unique$record[reject],
+             aq_unique$record[wind_bad]),
+  action = c("Remove exact copy", "Reject conflicting ozone value",
+             "Restore wind speed from source")
+)
+print(audit)
+aq_unique$Wind[wind_bad] <- aq_source$Wind[source_row[wind_bad]]
+aq_clean <- aq_unique[!reject, fields]
+aq_clean <- aq_clean[order(aq_clean$date), ]
+```
+
+If the source were unavailable, we could retain the date and the verified measurements, mark the disputed field as missing, and record the reason. Deleting the entire day would discard information about the other variables.
+
+## Missing observations
+
+How many observations do we lose if we require every field to be present?
+
+```{r cleaning-missingness}
+colSums(is.na(aq_clean))
+required <- c("Ozone", "Wind", "Temp")
+available <- complete.cases(aq_clean[required])
+complete <- complete.cases(aq_clean)
+c(all_days = nrow(aq_clean), usable_for_weather_model = sum(available),
+  all_fields_present = sum(complete))
+```
+
+The planned model uses only wind and temperature to explain ozone. Requiring solar radiation as well would remove `r sum(available & !complete)` otherwise usable days. The appropriate filter depends on the analysis.
+
+### Are missing readings distributed evenly?
+
+```{r cleaning-by-month, fig.width=7, fig.height=4, fig.cap="Percentage of days without an ozone reading in each month."}
+month_id <- format(aq_clean$date, "%m")
+missing_rate <- tapply(is.na(aq_clean$Ozone), month_id, mean)
+barplot(100 * missing_rate, names.arg = month.abb[5:9], col = "steelblue",
+        ylab = "Missing ozone readings (%)", ylim = c(0, 100))
+round(100 * missing_rate, 1)
+```
+
+June has the largest proportion of missing readings. Consequently, a mean calculated across all available daily observations gives June less weight than its number of calendar days would suggest. This plot cannot tell us whether ozone was higher or lower on the unobserved days.
+
+### Exercise 3. Two ways to calculate a summer average
+
+Compute the mean of the observed daily values. Then calculate the mean for each month and give each month the same weight. Why do the results differ?
+
+```{r cleaning-weights}
+monthly <- tapply(aq_clean$Ozone, month_id, mean, na.rm = TRUE)
+counts <- tapply(!is.na(aq_clean$Ozone), month_id, sum)
+cbind(observed_days = counts, mean_ppb = round(monthly, 2))
+c(daily = mean(aq_clean$Ozone, na.rm = TRUE),
+  equal_months = mean(monthly),
+  weighted_months = weighted.mean(monthly, counts))
+```
+
+**Suggested solution.** If month $m$ contains $n_m$ observed days with mean $\bar{x}_m$, the daily average is
+
+$$
+\bar{x} = \frac{\sum_m n_m\bar{x}_m}{\sum_m n_m}.
+$$
+
+Giving each month equal weight answers a different question. Neither calculation recovers the missing measurements.
+
+## What about outliers?
+
+For a variable with first and third quartiles $Q_1$ and $Q_3$, define $IQR = Q_3-Q_1$. A familiar screening rule flags values outside the interval
+
+$$
+[Q_1-1.5 IQR,\ Q_3+1.5 IQR].
+$$
+
+```{r cleaning-fences, fig.width=7, fig.height=4, fig.cap="Observed ozone concentrations. Orange points warrant inspection."}
+oz <- aq_clean$Ozone
+q <- quantile(oz, c(.25, .75), na.rm = TRUE)
+fences <- q + c(-1.5, 1.5) * diff(q)
+flag <- which(oz < fences[1] | oz > fences[2])
+plot(aq_clean$date, oz, pch = 19, col = "grey50", xlab = "Date", ylab = "Ozone (ppb)")
+abline(h = fences[2], lty = 2)
+points(aq_clean$date[flag], oz[flag], pch = 19, col = "darkorange")
+aq_clean[flag, ]
+```
+
+A high ozone day may be exactly the event we want to predict. The fence identifies observations worth checking. We retain the verified high readings. If we used an estimated cutoff to transform predictors in a prediction model, we would estimate it on the training data alone.
+
+## A final check
+
+```{r cleaning-validation}
+calendar <- seq(as.Date("1973-05-01"), as.Date("1973-09-30"), by = "day")
+stopifnot(length(aq_clean$date) == length(calendar), all(aq_clean$date == calendar),
+          all(aq_clean$Wind >= 0, na.rm = TRUE),
+          all(aq_clean$Ozone >= 0, na.rm = TRUE))
+for (v in fields) {
+  stopifnot(isTRUE(all.equal(aq_clean[[v]], aq_source[[v]])))
+}
+head(aq_clean)
+```
+
+The last comparison is possible because this was a controlled experiment. In a real project we rarely have a perfect second copy. We can still check the expected calendar, keys, units and permissible values, and retain an audit of every correction.
+
+### Challenge
+
+Change one incoming ozone entry to `0.041 ppm`. Run the parser again. Why does it stop? Extend it to convert explicitly labelled parts per million to parts per billion. Check that `0.041 ppm` and `41 ppb` give the same result and that `41 mg` still raises an error.
+
+**Hint.** One part per million equals 1,000 parts per billion. Detect the unit before removing it.
+
+## Summary
+
+We recovered the original observations without filling in missing ozone readings or discarding verified extremes. The next question is how much information wind and temperature provide about ozone on days we have not yet seen.
+
+## Footnotes
+
+## Changelog
+| Author | Last Edit | Document Changes | Details |
+|:---|:---|:---|:---|
+| Jan Sliacky | 01-01-2027 | Version 1 | - |

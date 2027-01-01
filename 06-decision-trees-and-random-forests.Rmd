@@ -964,3 +964,8 @@ Model quality must be judged with metrics that reflect the application. Accuracy
 - You need a more generalized model that performs well on new data.
 
 ## Footnotes
+
+## Changelog
+| Author | Last Edit | Document Changes | Details |
+|:---|:---|:---|:---|
+| Jan Sliacky | 01-01-2027 | Version 1 | - |

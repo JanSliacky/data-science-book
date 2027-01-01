@@ -499,3 +499,10 @@ Good unsupervised analysis reports its choices, compares reasonable alternatives
 2.  Replace Euclidean distance with correlation distance, `as.dist(1 - cor(t(nci_scaled)))`, before hierarchical clustering. Explain the scientific difference.
 3.  Use `fviz_cluster()` and `fviz_silhouette()` from `factoextra` to create alternative visual diagnostics.
 4.  Investigate whether a small number of high-variance genes dominate PC1 by examining `nci_pca$rotation`.
+
+## Footnotes
+
+## Changelog
+| Author | Last Edit | Document Changes | Details |
+|:---|:---|:---|:---|
+| Jan Sliacky | 01-01-2027 | Version 1 | - |

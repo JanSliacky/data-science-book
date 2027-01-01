@@ -1404,3 +1404,8 @@ The remaining variables describe overall model fit:
 For this fit, $R^2\approx0.9643$, so `hours` explains approximately $96.43\%$ of the variation in `score` in this three-point dataset.
 
 ## Footnotes
+
+## Changelog
+| Author | Last Edit | Document Changes | Details |
+|:---|:---|:---|:---|
+| Jan Sliacky | 01-01-2027 | Version 1 | - |

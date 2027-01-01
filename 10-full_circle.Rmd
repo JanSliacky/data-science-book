@@ -415,3 +415,10 @@ This will start the docker container and map the output of the container to port
 5.  access the app in the browser
 
 As you see, the R language in cooperation with the Shiny framework and Docker offers you the endless possibilities for creating your data science apps. The R attitude is "quick and dirty" and the focus is being laid upon speed and easiness when developing solutions.
+
+## Footnotes
+
+## Changelog
+| Author | Last Edit | Document Changes | Details |
+|:---|:---|:---|:---|
+| Jan Sliacky | 01-01-2027 | Version 1 | - |

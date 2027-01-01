@@ -1,0 +1,305 @@
+---
+output:
+  html_document:
+    toc: yes
+    toc_float: yes
+    highlight: kate
+    toc_depth: 4
+  pdf_document:
+    toc: yes
+---
+
+# Exploratory Data Analysis and Model Selection {#eda-model-selection}
+
+## Learning objectives
+
+Yesterday, we recorded a temperature of 90 degrees Fahrenheit and very little wind. The ozone instrument failed. Can we estimate the missing reading from the weather records? How far from the true value should we expect our estimate to be?
+
+By the end of this tutorial, you should be able to:
+
+1. translate a practical question into a prediction task;
+2. explore distributions and conditional relationships graphically;
+3. use residuals to suggest a change in a model;
+4. compare competing models on the same validation observations; and
+5. interpret the error of the selected model on an untouched test set.
+
+## What do we know at the time of prediction?
+
+We use the New York `airquality` data from R. Our response is ozone concentration in parts per billion (ppb). Our predictors are average morning wind speed in miles per hour and maximum daily temperature in degrees Fahrenheit.
+
+We make the estimate **after the day has ended**. This detail matters. At 8 a.m. we would not yet know the maximum temperature for that day. A model using the observed maximum would be unsuitable for an early morning forecast.
+
+### Prepare the data
+
+This chapter runs independently of the data cleaning tutorial. We start from the original observations, without the artificial recording errors introduced in that exercise.
+
+```{r eda-prepare}
+weather <- datasets::airquality
+weather$date <- with(weather, as.Date(sprintf("1973-%02d-%02d", Month, Day)))
+weather <- weather[order(weather$date), c("date", "Ozone", "Wind", "Temp")]
+stopifnot(!anyDuplicated(weather$date), !anyNA(weather$date))
+weather <- weather[complete.cases(weather), ]
+development <- subset(weather, date < as.Date("1973-09-01"))
+test_days <- subset(weather, date >= as.Date("1973-09-01"))
+initial <- subset(development, date < as.Date("1973-07-01"))
+c(exploration = nrow(initial), development = nrow(development),
+  final_test = nrow(test_days))
+```
+
+A missing response poses a special problem. We can produce an estimate for such a day, but we cannot check its accuracy. We therefore simulate instrument failure by withholding readings that are actually available. Our evaluation describes days with recorded ozone. It may be optimistic if the instrument fails preferentially under extreme conditions.
+
+### Exercise 1. Why not split randomly?
+
+Suppose a heat wave lasts five days. We randomly assign four days to training and one to testing. What makes this test potentially easier than estimating ozone during a future heat wave?
+
+**Suggested solution.** Adjacent days may share weather conditions. A random split can give the model examples from the same episode, even from dates after the test day. We use earlier months to predict later months because this matches our intended application.
+
+## Exploratory data analysis
+
+We begin with May and June. July and August will help us select a model. September remains untouched until the selection is complete.
+
+### Look at one variable at a time
+
+```{r eda-univariate, fig.width=8, fig.height=3.6, fig.cap="Ozone concentrations in May and June, shown as a distribution and in calendar order."}
+summary(initial[c("Ozone", "Wind", "Temp")])
+local({
+  old <- par(mfrow = c(1, 2), mar = c(4, 4, 2, 1))
+  on.exit(par(old))
+  hist(initial$Ozone, col = "lightblue", main = "Distribution",
+       xlab = "Ozone (ppb)", ylab = "Days")
+  plot(initial$date, initial$Ozone, pch = 19, col = "steelblue",
+       main = "Time order", xlab = "Date", ylab = "Ozone (ppb)")
+})
+```
+
+The histogram tells us which concentrations occur frequently. The time plot tells us when we observed them. Notice the gaps in June. A histogram alone cannot distinguish a month with many moderate readings from a month with only a few observations.
+
+The mean is `r round(mean(initial$Ozone), 1)` ppb and the median is `r median(initial$Ozone)` ppb. Which of the two would you report as a typical day? The answer depends on how much influence you want unusually high readings to have.
+
+### Explore relationships
+
+```{r eda-relationships, fig.width=8, fig.height=4, fig.cap="Each point represents one day. The smooth curves summarize local patterns in the exploration sample."}
+local({
+  old <- par(mfrow = c(1, 2), mar = c(4, 4, 2, 1))
+  on.exit(par(old))
+  for (v in c("Temp", "Wind")) {
+    x <- initial[[v]]
+    plot(x, initial$Ozone, pch = 19, col = "steelblue", ylab = "Ozone (ppb)",
+         xlab = if (v == "Temp") "Temperature (F)" else "Wind (mph)")
+    lines(lowess(x, initial$Ozone), lwd = 2, col = "darkorange3")
+  }
+})
+round(cor(initial[c("Ozone", "Temp", "Wind")]), 2)
+```
+
+The two scatterplots raise a question. Suppose the hotter days also tend to be calmer. How much of the apparent relationship between temperature and ozone remains when wind speed is held fixed?
+
+### From a scatterplot to a regression equation
+
+Let $T$ denote temperature and $W$ denote wind speed. Consider the additive model
+
+$$
+\widehat{y}=b_0+b_1T+b_2W.
+$$
+
+```{r eda-conditional}
+simple_fit <- lm(Ozone ~ Temp, data = initial)
+additive_fit <- lm(Ozone ~ Temp + Wind, data = initial)
+c(temperature_alone = unname(coef(simple_fit)["Temp"]),
+  temperature_given_wind = unname(coef(additive_fit)["Temp"]))
+```
+
+The first coefficient compares days of different temperatures without accounting for wind. The second describes the fitted change per degree **at a fixed wind speed**. Neither comparison establishes that changing temperature would cause a particular change in ozone.
+
+### Exercise 2. Compare two days
+
+Consider two days with the same wind speed of 10 mph. The first has a maximum temperature of 70 degrees and the second 80 degrees. Calculate the difference in fitted ozone concentration by hand, then verify it in R.
+
+```{r eda-two-days}
+two_days <- data.frame(Temp = c(70, 80), Wind = c(10, 10))
+fitted_days <- predict(additive_fit, newdata = two_days)
+cbind(two_days, predicted_ppb = fitted_days)
+c(by_subtraction = unname(diff(fitted_days)),
+  by_coefficient = 10 * unname(coef(additive_fit)["Temp"]))
+```
+
+**Suggested solution.** Subtraction cancels the intercept and the wind term. The difference is $(80-70)b_1=10b_1$. This model imposes the same temperature effect at every wind speed.
+
+## What did the model miss?
+
+A residual is $e_i=y_i-\widehat{y}_i$. A positive residual means that our estimate was too low.
+
+```{r eda-residuals, fig.width=7, fig.height=4, fig.cap="Residuals from the additive model fitted to May and June."}
+plot(fitted(additive_fit), resid(additive_fit), pch = 19, col = "steelblue",
+     xlab = "Fitted ozone (ppb)", ylab = "Residual (ppb)")
+abline(h = 0, lty = 2)
+lines(lowess(fitted(additive_fit), resid(additive_fit)), col = "darkorange3", lwd = 2)
+i <- which.max(abs(resid(additive_fit)))
+cbind(initial[i, ], prediction = fitted(additive_fit)[i],
+      residual = resid(additive_fit)[i])
+```
+
+Look for curvature around zero, a changing vertical spread, or a few observations with large errors. Curvature suggests that a straight line may be too restrictive. A single extreme residual is a reason to check the observation before changing the model.
+
+We will try a quadratic temperature term. Its contribution changes with temperature. For example, increasing $T$ by one degree changes $T^2$ by $2T+1$. The fitted change per degree can therefore be different on mild and hot days.
+
+## Model selection
+
+### Decide how to measure an error
+
+Suppose two models produce errors of $(-2,2,6)$ and $(-4,4,4)$ ppb. Which one is better?
+
+$$
+\mathrm{MAE}=\frac{1}{n}\sum_{i=1}^{n}|e_i|,
+\qquad
+\mathrm{RMSE}=\sqrt{\frac{1}{n}\sum_{i=1}^{n}e_i^2}.
+$$
+
+```{r eda-loss}
+score_errors <- function(e) {
+  stopifnot(length(e) > 0, all(is.finite(e)))
+  c(MAE = mean(abs(e)), RMSE = sqrt(mean(e^2)))
+}
+rbind(A = score_errors(c(-2, 2, 6)), B = score_errors(c(-4, 4, 4)))
+```
+
+Model A wins by MAE. Its RMSE is also slightly smaller. Now change its last error from 6 to 7. Its MAE becomes $11/3$, still below 4, but its RMSE becomes $\sqrt{19}$, above 4. The ranking now depends on our loss function.
+
+We choose **RMSE** as the primary criterion because large misses are particularly undesirable in this exercise. We report MAE as a second, easily interpreted measure. Both are in ppb.
+
+### Define the candidates before scoring them
+
+```{r eda-candidates}
+candidates <- list(
+  Mean = Ozone ~ 1,
+  Temperature = Ozone ~ Temp,
+  Additive = Ozone ~ Temp + Wind,
+  Quadratic = Ozone ~ Temp + Wind + I(Temp^2)
+)
+```
+
+The intercept-only model predicts the mean of the training responses. It provides a benchmark. In an R formula, `I(Temp^2)` instructs R to calculate the numerical square of temperature.
+
+### Exercise 3. Why not select the smallest training error?
+
+```{r eda-training-error}
+training_rmse <- sapply(candidates, function(f) {
+  fit <- lm(f, data = initial)
+  unname(score_errors(resid(fit))["RMSE"])
+})
+round(training_rmse, 2)
+```
+
+**Suggested solution.** Each larger model can reproduce the smaller one by setting the additional coefficient to zero. Least squares cannot do worse on the same training observations. It can do worse on future observations, especially if a curve fitted over a narrow temperature range is extrapolated.
+
+### Validate in calendar order
+
+We use two expanding training windows. Each candidate receives exactly the same observations in each comparison.
+
+Round | Training period | Validation period
+:---|:---|:---
+1 | May and June | July
+2 | May through July | August
+
+Once July is over, its actual readings become available for the second fit. No August reading enters either training window.
+
+```{r eda-forward-validation}
+validate_month <- function(month, dat, formulas) {
+  m <- as.integer(format(dat$date, "%m"))
+  train <- dat[m < month, ]
+  valid <- dat[m == month, ]
+  stopifnot(nrow(valid) > 0, max(train$date) < min(valid$date))
+  do.call(rbind, lapply(names(formulas), function(id) {
+    fit <- lm(formulas[[id]], data = train)
+    pred <- predict(fit, newdata = valid)
+    data.frame(model = id, date = valid$date, month = month.abb[month],
+               observed = valid$Ozone, predicted = unname(pred),
+               error = unname(valid$Ozone - pred))
+  }))
+}
+validation <- rbind(validate_month(7, development, candidates),
+                    validate_month(8, development, candidates))
+stopifnot(all(table(validation$date, validation$model) == 1))
+head(validation)
+```
+
+### Compare the results
+
+```{r eda-ranking}
+monthly_rmse <- with(validation, tapply(error, list(model, month),
+                                       function(e) sqrt(mean(e^2))))
+round(monthly_rmse[, c("Jul", "Aug")], 2)
+ranking <- t(vapply(split(validation$error, validation$model),
+                    score_errors, numeric(2)))
+ranking <- ranking[order(ranking[, "RMSE"]), , drop = FALSE]
+winner <- rownames(ranking)[1]
+knitr::kable(ranking, digits = 2, caption = "Errors pooled over July and August, in ppb.")
+```
+
+The lowest pooled validation RMSE belongs to **`r winner`**. Its RMSE is `r round(ranking[1, "RMSE"], 2)` ppb, compared with `r round(ranking["Mean", "RMSE"], 2)` ppb for the benchmark.
+
+### Exercise 4. Why pool the errors?
+
+One month contains ten observed days with RMSE 2. Another contains twenty observed days with RMSE 5. Is the overall RMSE equal to 3.5?
+
+**Suggested solution.** Recover each sum of squared errors first. Then divide their sum by the total number of days and take the square root.
+
+$$
+\mathrm{RMSE}_{\text{pooled}} =
+\sqrt{\frac{10\cdot 2^2 + 20\cdot 5^2}{30}}
+=\sqrt{18}\approx 4.24.
+$$
+
+The pooled calculation gives every observed day equal weight. If the two monthly rankings differ, examine the individual errors before claiming that one model is consistently better.
+
+## One final evaluation
+
+We now fix the selected formula, estimate its coefficients again using May through August, and predict September. The benchmark also uses only May through August to estimate its mean.
+
+```{r eda-test}
+final_fit <- lm(candidates[[winner]], data = development)
+test_pred <- predict(final_fit, newdata = test_days)
+test_error <- test_days$Ozone - test_pred
+test_scores <- rbind(Selected = score_errors(test_error),
+                     Benchmark = score_errors(test_days$Ozone - mean(development$Ozone)))
+knitr::kable(test_scores, digits = 2, caption = "September test errors in ppb.")
+```
+
+```{r eda-test-plot, fig.width=7, fig.height=4.5, fig.cap="September readings and estimates. Each vertical segment represents one prediction error."}
+plot(test_days$date, test_days$Ozone, pch = 19, ylim = range(test_days$Ozone, test_pred),
+     xlab = "September 1973", ylab = "Ozone (ppb)")
+segments(test_days$date, test_days$Ozone, test_days$date, test_pred, col = "grey65")
+points(test_days$date, test_pred, pch = 1, col = "steelblue", lwd = 2)
+legend("topright", c("Observed", "Predicted"), pch = c(19, 1),
+       col = c("black", "steelblue"), bty = "n")
+```
+
+On the `r nrow(test_days)` observed September days, the selected model missed by `r round(mean(abs(test_error)), 1)` ppb on average in absolute terms. Its RMSE was `r if (test_scores[1,2] < test_scores[2,2]) "lower than" else "at least as high as"` the benchmark's. This result describes one September in one city. It provides limited evidence about a different season or another city.
+
+### Return to the original question
+
+Suppose the maximum temperature was 90 degrees Fahrenheit and the wind speed was 5 mph.
+
+```{r eda-new-day}
+new_day <- data.frame(Temp = 90, Wind = 5)
+predict(final_fit, newdata = new_day, interval = "prediction", level = 0.95)
+```
+
+The column `fit` contains our estimate. The other columns give a model-based prediction interval for one day. The usual calculation assumes independent, normally distributed errors with constant variance and treats the chosen formula as fixed. Serial dependence and model selection can make the nominal 95 percent coverage unreliable. A negative lower limit would also reveal a limitation of a linear model for a non-negative response.
+
+## Challenge
+
+A colleague proposes adding solar radiation. Before fitting anything, identify which dates would be lost. Compare all candidates again on the same validation dates, or learn a rule for filling missing radiation values using each training window alone.
+
+Would the September result still be an independent test if you used it to decide whether to retain solar radiation? Explain what additional data you would need.
+
+## Summary
+
+Exploration suggested possible relationships. Validation decided which formula to use. The September observations answered a different question: how accurately did the selected procedure estimate ozone on later days? Keeping these roles separate makes the final error interpretable.
+
+## Footnotes
+
+## Changelog
+| Author | Last Edit | Document Changes | Details |
+|:---|:---|:---|:---|
+| Jan Sliacky | 01-01-2027 | Version 1 | - |

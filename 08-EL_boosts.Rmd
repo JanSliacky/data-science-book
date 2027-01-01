@@ -634,3 +634,10 @@ AdaBoost combines weak learners by giving more attention to observations misclas
 XGBoost generalizes boosting by fitting trees that reduce a specified loss and by regularizing tree structure and leaf weights. Its major practical controls are the learning rate, number of rounds, tree depth, child-size constraint, row and column subsampling, and regularization penalties.
 
 For both methods, preserve a final test set, tune only on training resamples, inspect sensitivity and specificity alongside accuracy, and interpret feature-importance summaries as predictive diagnostics rather than causal findings.
+
+## Footnotes
+
+## Changelog
+| Author | Last Edit | Document Changes | Details |
+|:---|:---|:---|:---|
+| Jan Sliacky | 01-01-2027 | Version 1 | - |
